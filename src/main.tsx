@@ -16,6 +16,8 @@ const queryClient = new QueryClient({
       // Persistierte Daten bleiben 2 Tage nutzbar (Offline-Modus)
       gcTime: 2 * DAY,
       retry: (failureCount, error) => {
+        // Offline nicht endlos warten – lieber sofort die Offline-Meldung zeigen
+        if (!navigator.onLine) return false
         const status = (error as { status?: number } | null)?.status
         if (status && status >= 400 && status < 500 && status !== 429) return false
         return failureCount < 2

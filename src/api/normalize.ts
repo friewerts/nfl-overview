@@ -530,6 +530,9 @@ const PLAYER_CATEGORY_LABELS: Record<string, string> = {
 
 const TEAM_STAT_LABELS: Record<string, string> = {
   firstDowns: 'First Downs',
+  firstDownsPassing: 'First Downs (Pass)',
+  firstDownsRushing: 'First Downs (Lauf)',
+  firstDownsPenalty: 'First Downs (Strafe)',
   thirdDownEff: '3rd-Down-Effizienz',
   fourthDownEff: '4th-Down-Effizienz',
   totalOffensivePlays: 'Spielzüge',
