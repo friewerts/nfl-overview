@@ -1,1 +1,111 @@
-# nfl-overview
+# NFL Overview
+
+Progressive Web App mit aktuellen NFL-Daten in einer modernen, übersichtlichen Oberfläche –
+Live-Scores, Spielplan, Tabellen, Statistiken, Teams, Fantasy und News.
+Läuft als statische Seite auf GitHub Pages unter **[nfl.fredie.io](https://nfl.fredie.io)**.
+
+## Funktionen
+
+- **Spiele** – Spielwoche für Spielwoche (Preseason, Regular Season, Playoffs), Live-Scores mit
+  Viertel/Uhr, Ballbesitz und Red Zone, Anstoßzeiten in deiner Zeitzone, TV und Quoten, spielfreie Teams.
+  Während laufender Spiele aktualisiert sich alles automatisch (alle 15 s, nur bei sichtbarem Tab).
+- **Spieldetails** – Linescore, Live-Situation mit Spielfeld-Grafik, Siegwahrscheinlichkeit im Verlauf,
+  Scoring-Summary, Top-Spieler, Team-Statistiken im Vergleich, kompletter Boxscore, Drives,
+  Fantasy-Top-Performer, vor dem Spiel Quote, Wetter und Verletzungsliste.
+- **Tabelle** – Divisionen, Conference-Ranking mit Playoff-Linie und Playoff-Bild
+  („Wären die Playoffs heute“) inkl. Clinch-Markierungen.
+- **Statistiken** – Spieler-Leader in 16 Kategorien und sortierbare Team-Rankings (Offense/Defense).
+- **Fantasy** (via Sleeper) – Rankings je Position (QB/RB/WR/TE/K/DEF) für Saison oder einzelne Woche,
+  PPR/Half-PPR/Standard, Snap-Anteile, Targets, Waiver-Trends der letzten 24 h und
+  Spielerseiten mit Punkte-Verlauf pro Woche, Verletzungsstatus und Depth Chart.
+- **Teams** – alle 32 Teams mit Spielplan/Ergebnissen, Kader (mit Verletzungsstatus), Team-Statistiken
+  mit Liga-Rang und Team-News.
+- **Spieler** – Profil, Saisonwerte mit NFL-Rang, Gamelog und (falls zuordenbar) Fantasy-Bilanz.
+- **News** – aktuelle Meldungen von ESPN.
+- **Lieblingsteam** – wird überall hervorgehoben und erscheint auf der Startseite oben.
+- **PWA** – installierbar (Android, iOS, Desktop), Hell/Dunkel/System, offline nutzbar mit den zuletzt
+  geladenen Daten, Hinweis bei neuen Versionen.
+
+## Datenquellen
+
+Kein eigenes Backend – der Browser fragt öffentliche Schnittstellen direkt ab:
+
+| Daten | Quelle |
+| --- | --- |
+| Spiele, Live-Daten, Tabellen, Statistiken, Kader, Spieler, News | ESPN (`site.api.espn.com`, `site.web.api.espn.com`) |
+| Fantasy-Punkte, Rankings, Spieler-Gamelogs, Waiver-Trends | Sleeper (`api.sleeper.app`) |
+| Team-Stammdaten (Namen, Farben, Logos, Divisionen) | einmalig von ESPN, eingebettet in `src/data/teams.json` |
+
+Beide APIs sind **inoffiziell** und nicht dokumentiert bzw. nur teilweise dokumentiert. Sie können sich
+ohne Ankündigung ändern. Zwei Eigenheiten, auf die der Code Rücksicht nimmt:
+
+- ESPN beantwortet CORS-Preflights (`OPTIONS`) mit 403. Requests sind deshalb bewusst „simple“
+  (GET ohne eigene Header). Der Endpunkt `/teams` liefert gar keine CORS-Header – daher die
+  eingebetteten Team-Stammdaten (`npm run update:teams` aktualisiert sie).
+- Sleeper nutzt für Washington `WAS`, ESPN `WSH` – wird an der Grenze übersetzt.
+
+Alle Antworten werden direkt in schlanke App-Modelle normalisiert (`src/api/normalize.ts`,
+`src/api/sleeper.ts`, `src/api/player.ts`) und in IndexedDB zwischengespeichert. Die App startet
+dadurch sofort mit den letzten Daten und funktioniert auch offline.
+
+## Entwicklung
+
+Voraussetzung: Node.js ≥ 22.
+
+```bash
+npm install
+npm run dev          # Dev-Server auf http://localhost:5173
+npm run build        # Typecheck + Produktions-Build nach dist/ (inkl. 404.html für Deep-Links)
+npm run preview      # Produktions-Build lokal ansehen
+npm run lint         # ESLint
+npm test             # Vitest – Normalisierung gegen echte API-Antworten (src/api/__fixtures__)
+npm run update:teams # Team-Stammdaten von ESPN neu laden
+npm run generate:icons # App-Icons aus dem SVG-Motiv neu erzeugen
+```
+
+### Aufbau
+
+```
+src/
+  api/          ESPN- und Sleeper-Client, Normalisierung, TanStack-Query-Hooks
+  components/   UI-Bausteine (Layout, GameCard, Charts, …)
+  pages/        eine Datei pro Route (werden einzeln nachgeladen)
+  lib/          Formatierung (deutsch), Einstellungen, Team-Stammdaten, Hilfsfunktionen
+  data/         eingebettete Team-Stammdaten
+scripts/        Build-Hilfen (404.html, Team-Daten, Icons)
+```
+
+Stack: Vite, React 19, TypeScript, React Router, TanStack Query (mit IndexedDB-Persistenz),
+Tailwind CSS 4, vite-plugin-pwa (Workbox).
+
+## Deployment auf GitHub Pages (nfl.fredie.io)
+
+Der Workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) baut und testet jeden
+Push und jeden Pull Request; Pushes auf `main` werden auf GitHub Pages veröffentlicht.
+
+Einmalige Einrichtung:
+
+1. **Pages aktivieren:** Repository → *Settings → Pages → Build and deployment → Source:
+   „GitHub Actions“*.
+   Hinweis: Für **private** Repositories setzt GitHub Pages einen kostenpflichtigen Plan voraus
+   (GitHub Pro/Team/Enterprise). Mit GitHub Free muss das Repository öffentlich sein.
+   Die veröffentlichte Seite selbst ist in jedem Fall öffentlich erreichbar.
+2. **DNS:** beim DNS-Anbieter von `fredie.io` einen CNAME-Eintrag anlegen:
+   `nfl` → `friewerts.github.io`
+3. **Eigene Domain:** *Settings → Pages → Custom domain:* `nfl.fredie.io` eintragen und speichern,
+   sobald der DNS-Check grün ist **„Enforce HTTPS“** aktivieren (das Zertifikat stellt GitHub
+   automatisch aus, das kann bis zu ~1 h dauern).
+4. Optional, aber empfohlen: die Domain unter *GitHub → Settings (Account) → Pages → Verified domains*
+   verifizieren, um Domain-Übernahmen zu verhindern.
+5. Auf `main` pushen (oder den Workflow manuell starten) – fertig.
+
+`public/CNAME` enthält die Domain ebenfalls (für den Fall eines Branch-basierten Deployments);
+beim Deployment per GitHub Actions maßgeblich ist die Einstellung aus Schritt 3.
+
+Deep-Links wie `/teams/kc` funktionieren über `404.html` (Kopie der `index.html`); nach dem ersten
+Besuch übernimmt der Service Worker die Navigation.
+
+## Hinweise
+
+Kein offizielles Angebot der NFL, von ESPN oder Sleeper. Team-Namen und Logos sind Marken ihrer
+jeweiligen Inhaber; die Logos werden direkt vom ESPN-CDN geladen. Das App-Icon ist ein eigenes Motiv.
