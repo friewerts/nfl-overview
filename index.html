@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="de" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>NFL Overview</title>
+    <meta name="description" content="Live-Scores, Spielplan, Tabellen, Statistiken, Fantasy und News zur NFL – als installierbare Web-App." />
+    <meta name="theme-color" content="#0b0d12" />
+    <meta name="color-scheme" content="dark light" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="NFL" />
+    <meta property="og:title" content="NFL Overview" />
+    <meta property="og:description" content="Live-Scores, Spielplan, Tabellen, Statistiken, Fantasy und News zur NFL." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://nfl.fredie.io/" />
+    <meta property="og:image" content="https://nfl.fredie.io/pwa-512x512.png" />
+    <link rel="preconnect" href="https://site.api.espn.com" crossorigin />
+    <link rel="preconnect" href="https://a.espncdn.com" crossorigin />
+    <script>
+      // Farbschema vor dem ersten Paint setzen (kein Aufblitzen)
+      ;(function () {
+        try {
+          var t = localStorage.getItem('nfl:theme')
+          var dark = t === 'dark' || ((!t || t === 'system') && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          document.documentElement.classList.toggle('dark', dark)
+          var c = dark ? '#0b0d12' : '#f3f4f7'
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', c)
+        } catch (e) {}
+      })()
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>NFL Overview benötigt JavaScript.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
