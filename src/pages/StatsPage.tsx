@@ -6,7 +6,7 @@ import type { TeamStatKey } from '../api/normalize'
 import type { LeaderCategory, TeamStatLine } from '../api/types'
 import { ChevronDownIcon, SparklesIcon } from '../components/icons'
 import { Headshot, TeamLogo } from '../components/TeamLogo'
-import { ErrorState, PageHeader, SegmentedControl, Skeleton } from '../components/ui'
+import { ErrorState, PageHeader, ScrollX, SegmentedControl, Skeleton } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { localizeNumber } from '../lib/format'
 import { useSettings } from '../lib/settings'
@@ -194,16 +194,17 @@ function TeamStatsView({ seasonType }: { seasonType: number }) {
         <p className="text-xs text-ink-3">Spaltenkopf antippen zum Sortieren · Rang bezieht sich auf die sortierte Spalte</p>
       </div>
       <div className="card overflow-hidden">
-        <div className="overflow-x-auto">
+        <ScrollX>
           <table className="w-full text-sm tabular">
             <caption className="sr-only">Team-Statistiken {unit === 'offense' ? 'Offense' : 'Defense'}</caption>
             <thead>
               <tr className="border-b border-line text-[11px] text-ink-3">
-                <th scope="col" className="sticky left-0 z-10 bg-surface py-2.5 pl-4 text-left font-medium">
-                  #
-                </th>
-                <th scope="col" className="sticky left-8 z-10 bg-surface py-2.5 pr-2 text-left font-medium">
-                  Team
+                {/* Rang + Team in einer fixierten Spalte – zwei sticky-Spalten mit festem Versatz überlappen sich */}
+                <th scope="col" className="sticky-edge sticky left-0 z-10 bg-surface py-2.5 pr-3 pl-4 text-left font-medium">
+                  <span className="flex items-center gap-2">
+                    <span className="w-5 shrink-0 text-right">#</span>
+                    Team
+                  </span>
                 </th>
                 {columns.map((c) => (
                   <th key={c.key} scope="col" className="px-1 py-1.5 text-right font-medium" aria-sort={c.key === sortCol.key ? (c.higherIsBetter ? 'descending' : 'ascending') : 'none'}>
@@ -226,13 +227,15 @@ function TeamStatsView({ seasonType }: { seasonType: number }) {
                 const fav = team.id === favoriteTeamId
                 return (
                   <tr key={line.teamId} className={clsx('border-b border-line last:border-0', fav && 'bg-accent-soft')}>
-                    <td className={clsx('sticky left-0 z-10 py-2 pl-4 text-xs text-ink-3', fav ? 'bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]' : 'bg-surface')}>{i + 1}</td>
-                    <th scope="row" className={clsx('sticky left-8 z-10 py-2 pr-3 text-left font-medium', fav ? 'bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]' : 'bg-surface')}>
-                      <Link to={teamPath(team)} className="flex items-center gap-2 hover:underline">
-                        <TeamLogo team={team} size={20} />
-                        <span className="sm:hidden">{team.abbr}</span>
-                        <span className="hidden whitespace-nowrap sm:inline">{team.shortName}</span>
-                      </Link>
+                    <th scope="row" className={clsx('sticky-edge sticky left-0 z-10 py-2 pr-3 pl-4 text-left font-medium', fav ? 'bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]' : 'bg-surface')}>
+                      <div className="flex items-center gap-2">
+                        <span className="w-5 shrink-0 text-right text-xs font-normal text-ink-3">{i + 1}</span>
+                        <Link to={teamPath(team)} className="flex items-center gap-2 hover:underline">
+                          <TeamLogo team={team} size={20} />
+                          <span className="sm:hidden">{team.abbr}</span>
+                          <span className="hidden whitespace-nowrap sm:inline">{team.shortName}</span>
+                        </Link>
+                      </div>
                     </th>
                     {columns.map((c) => {
                       const stat = (c.side === 'own' ? line.own : line.opp)[c.stat]
@@ -247,7 +250,7 @@ function TeamStatsView({ seasonType }: { seasonType: number }) {
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollX>
       </div>
     </div>
   )
