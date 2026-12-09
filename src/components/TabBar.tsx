@@ -2,13 +2,12 @@ import clsx from 'clsx'
 import { useState, type ComponentType } from 'react'
 import { Link } from 'react-router'
 import { TAB_LABELS, TAB_PATHS, useActiveTab, usePopToTabRoot, type TabPath } from '../lib/navigation'
-import { CalendarIcon, NewsIcon, ShieldIcon, SparklesIcon, StandingsIcon, StatsIcon } from './icons'
+import { CalendarIcon, NewsIcon, ShieldIcon, StandingsIcon, StatsIcon } from './icons'
 
 const ICONS: Record<TabPath, ComponentType<{ size?: number }>> = {
   '/': CalendarIcon,
   '/standings': StandingsIcon,
   '/stats': StatsIcon,
-  '/fantasy': SparklesIcon,
   '/teams': ShieldIcon,
   '/news': NewsIcon,
 }
@@ -33,10 +32,10 @@ export function TabBar() {
       className="app-tabbar safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line backdrop-blur-xl md:hidden"
       style={{ background: 'var(--header-bg)' }}
     >
-      <div className="relative mx-auto grid max-w-lg grid-cols-6">
+      <div className="relative mx-auto grid max-w-lg grid-cols-5">
         <span
           aria-hidden="true"
-          className="tabbar-indicator pointer-events-none absolute top-1.5 left-0 flex h-8 w-1/6 justify-center"
+          className="tabbar-indicator pointer-events-none absolute top-1.5 left-0 flex h-8 w-1/5 justify-center"
           style={{ transform: `translateX(${index * 100}%)` }}
         >
           <span className="h-full w-14 rounded-full bg-accent-soft" />

@@ -15,7 +15,7 @@ Läuft als statische Seite auf GitHub Pages unter **[nfl.fredie.io](https://nfl.
 - **Tabelle** – Divisionen, Conference-Ranking mit Playoff-Linie und Playoff-Bild
   („Wären die Playoffs heute“) inkl. Clinch-Markierungen.
 - **Statistiken** – Spieler-Leader in 16 Kategorien und sortierbare Team-Rankings (Offense/Defense).
-- **Fantasy** (via Sleeper) – Rankings je Position (QB/RB/WR/TE/K/DEF) für Saison oder einzelne Woche,
+- **Fantasy** (via Sleeper, erreichbar über Statistiken) – Rankings je Position (QB/RB/WR/TE/K/DEF) für Saison oder einzelne Woche,
   PPR/Half-PPR/Standard, Snap-Anteile, Targets, Waiver-Trends der letzten 24 h und
   Spielerseiten mit Punkte-Verlauf pro Woche, Verletzungsstatus und Depth Chart.
 - **Teams** – alle 32 Teams mit Spielplan/Ergebnissen, Kader (mit Verletzungsstatus), Team-Statistiken

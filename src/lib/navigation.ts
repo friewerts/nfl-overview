@@ -19,14 +19,13 @@ import { browserAnimatesHistoryNavigation, canAnimatePageTransitions } from './p
 /* Tabs und Detailseiten                                                */
 /* ------------------------------------------------------------------ */
 
-export const TAB_PATHS = ['/', '/standings', '/stats', '/fantasy', '/teams', '/news'] as const
+export const TAB_PATHS = ['/', '/standings', '/stats', '/teams', '/news'] as const
 export type TabPath = (typeof TAB_PATHS)[number]
 
 export const TAB_LABELS: Record<TabPath, string> = {
   '/': 'Spiele',
   '/standings': 'Tabelle',
   '/stats': 'Stats',
-  '/fantasy': 'Fantasy',
   '/teams': 'Teams',
   '/news': 'News',
 }
@@ -38,7 +37,8 @@ export function isTabPath(pathname: string): pathname is TabPath {
 /** Tab einer Detailseite, die ohne Vorgeschichte geöffnet wurde (Link von außen, Neustart) */
 function defaultTab(pathname: string): TabPath {
   if (pathname.startsWith('/teams/')) return '/teams'
-  if (pathname.startsWith('/fantasy/')) return '/fantasy'
+  // Fantasy ist kein eigener Tab, sondern liegt unter Stats
+  if (pathname === '/fantasy' || pathname.startsWith('/fantasy/')) return '/stats'
   if (pathname.startsWith('/players/')) return '/stats'
   return '/'
 }

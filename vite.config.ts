@@ -49,7 +49,6 @@ export default defineConfig({
         shortcuts: [
           { name: 'Spiele', short_name: 'Spiele', url: '/', icons: [{ src: 'pwa-192x192.png', sizes: '192x192' }] },
           { name: 'Tabelle', short_name: 'Tabelle', url: '/standings', icons: [{ src: 'pwa-192x192.png', sizes: '192x192' }] },
-          { name: 'Fantasy', short_name: 'Fantasy', url: '/fantasy', icons: [{ src: 'pwa-192x192.png', sizes: '192x192' }] },
         ],
       },
       workbox: {
