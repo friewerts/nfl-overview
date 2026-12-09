@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Advanced Stats (EPA & Co.) täglich neu berechnen und veröffentlichen – nflverse
+  # aktualisiert die Play-by-Play-Daten in der Saison gegen 9–10 Uhr UTC.
+  # Nur September bis Februar, außerhalb der Saison ändert sich nichts.
+  schedule:
+    - cron: '17 11 * 1,2,9-12 *'
 
 permissions:
   contents: read
@@ -27,8 +32,17 @@ jobs:
           cache: npm
 
       - run: npm ci
+      # Der tägliche Lauf baut nur mit frischen Daten neu, der Code ist unverändert
       - run: npm run lint
+        if: github.event_name != 'schedule'
       - run: npm test
+        if: github.event_name != 'schedule'
+
+      # Bricht nie ab: Ohne neue Daten bleibt die zuletzt veröffentlichte Datei
+      - name: Advanced Stats aus nflverse-Daten berechnen
+        if: github.event_name != 'pull_request'
+        run: npm run update:advanced
+
       - run: npm run build
 
       - name: Pages-Artefakt hochladen

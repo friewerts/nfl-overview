@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "source": "nflverse play-by-play (nflfastR)",
+  "season": 2026,
+  "generatedAt": "2026-12-09T17:55:08.730Z",
+  "sourceUpdatedAt": "2026-12-09T10:01:16.000Z",
+  "seasonTypes": {
+    "2": {
+      "throughWeek": 13,
+      "games": 193,
+      "teams": {
+        "12": {
+          "games": 12,
+          "off": {
+            "plays": 760,
+            "epa": 0.1123,
+            "sr": 0.4868,
+            "dropbacks": 464,
+            "passEpa": 0.1698,
+            "passSr": 0.5108,
+            "rushes": 296,
+            "rushEpa": 0.022,
+            "rushSr": 0.4493,
+            "explosive": 0.1066,
+            "cpoe": 0.0113,
+            "rzDrives": 45,
+            "rzTd": 0.6,
+            "sackRate": 0.0332,
+            "proe": 0.0452
+          },
+          "def": {
+            "plays": 777,
+            "epa": -0.0808,
+            "sr": 0.4118,
+            "dropbacks": 470,
+            "passEpa": -0.0756,
+            "passSr": 0.4255,
+            "rushes": 307,
+            "rushEpa": -0.0887,
+            "rushSr": 0.3909,
+            "explosive": 0.0745,
+            "cpoe": -0.0627,
+            "rzDrives": 32,
+            "rzTd": 0.375,
+            "sackRate": 0.0602
+          }
+        },
+        "13": {
+          "games": 12,
+          "off": {
+            "plays": 753,
+            "epa": 0.0046,
+            "sr": 0.429,
+            "dropbacks": 475,
+            "passEpa": 0.0946,
+            "passSr": 0.4695,
+            "rushes": 278,
+            "rushEpa": -0.1492,
+            "rushSr": 0.3597,
+            "explosive": 0.0807,
+            "cpoe": -0.0121,
+            "rzDrives": 42,
+            "rzTd": 0.5238,
+            "sackRate": 0.0651,
+            "proe": -0.0206
+          },
+          "def": {
+            "plays": 786,
+            "epa": 0.0805,
+            "sr": 0.5,
+            "dropbacks": 454,
+            "passEpa": 0.1583,
+            "passSr": 0.5198,
+            "rushes": 332,
+            "rushEpa": -0.0258,
+            "rushSr": 0.4729,
+            "explosive": 0.1165,
+            "cpoe": 0.0361,
+            "rzDrives": 49,
+            "rzTd": 0.6735,
+            "sackRate": 0.066
+          }
+        },
+        "99": {
+          "games": 12,
+          "off": {
+            "plays": 760,
+            "epa": 0.1123,
+            "sr": 0.4868,
+            "dropbacks": 464,
+            "passEpa": 0.1698,
+            "passSr": 0.5108,
+            "rushes": 296,
+            "rushEpa": 0.022,
+            "rushSr": 0.4493,
+            "explosive": 0.1066,
+            "cpoe": 0.0113,
+            "rzDrives": 45,
+            "rzTd": 0.6,
+            "sackRate": 0.0332,
+            "proe": 0.0452
+          },
+          "def": {
+            "plays": 777,
+            "epa": -0.0808,
+            "sr": 0.4118,
+            "dropbacks": 470,
+            "passEpa": -0.0756,
+            "passSr": 0.4255,
+            "rushes": 307,
+            "rushEpa": -0.0887,
+            "rushSr": 0.3909,
+            "explosive": 0.0745,
+            "cpoe": -0.0627,
+            "rzDrives": 32,
+            "rzTd": 0.375,
+            "sackRate": 0.0602
+          }
+        }
+      }
+    }
+  }
+}

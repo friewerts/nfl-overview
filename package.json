@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "update:teams": "node scripts/update-teams.mjs",
+    "update:advanced": "node scripts/update-advanced-stats.mjs",
     "generate:icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {

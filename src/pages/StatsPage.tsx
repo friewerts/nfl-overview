@@ -1,15 +1,19 @@
 import clsx from 'clsx'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
-import { useLeaders, useTeamStats } from '../api/queries'
+import { AdvancedStatsError } from '../api/nflverse'
+import { useAdvancedStats, useLeaders, useTeamStats } from '../api/queries'
 import type { TeamStatKey } from '../api/normalize'
-import type { LeaderCategory, TeamStatLine } from '../api/types'
+import type { AdvancedTeamStats, LeaderCategory, TeamStatLine } from '../api/types'
+import { AdvancedGlossary, AdvancedStatsSource } from '../components/AdvancedStatsInfo'
 import { ChevronDownIcon, SparklesIcon } from '../components/icons'
 import { Headshot, TeamLogo } from '../components/TeamLogo'
-import { ErrorState, PageHeader, ScrollX, SegmentedControl, Skeleton } from '../components/ui'
+import { EmptyState, ErrorState, PageHeader, ScrollX, SegmentedControl, Skeleton } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useHistoryState } from '../hooks/useHistoryState'
+import { advancedSeason, directionFor, formatAdvanced, metricsFor, type AdvancedMetric, type AdvancedSide } from '../lib/advancedStats'
 import { localizeNumber } from '../lib/format'
+import { compareValues, rankAmong, type Direction } from '../lib/ranking'
 import { useSettings } from '../lib/settings'
 import { teamById, teamPath } from '../lib/teams'
 
@@ -122,6 +126,19 @@ function LeadersView({ seasonType }: { seasonType: number }) {
 /* Team-Statistiken                                                     */
 /* ------------------------------------------------------------------ */
 
+type Unit = 'offense' | 'defense'
+type StatKind = 'basic' | 'advanced'
+
+/** Spalte einer Team-Rangliste – unabhängig davon, woher die Werte kommen */
+interface RankingColumn<Row> {
+  key: string
+  label: string
+  title: string
+  value: (row: Row) => number | undefined
+  display: (row: Row) => string
+  higherIsBetter: Direction
+}
+
 interface StatColumn {
   key: string
   label: string
@@ -152,107 +169,234 @@ const DEFENSE: StatColumn[] = [
   { key: 'third', label: '3RD %', title: 'Zugelassene 3rd-Down-Quote', side: 'opp', stat: 'miscellaneous.thirdDownConvPct', higherIsBetter: false },
 ]
 
-function valueOf(line: TeamStatLine, col: StatColumn): number | undefined {
-  return (col.side === 'own' ? line.own : line.opp)[col.stat]?.value
+function basicColumn(col: StatColumn): RankingColumn<TeamStatLine> {
+  const stat = (line: TeamStatLine) => (col.side === 'own' ? line.own : line.opp)[col.stat]
+  return {
+    key: col.key,
+    label: col.label,
+    title: col.title,
+    value: (line) => stat(line)?.value,
+    display: (line) => {
+      const s = stat(line)
+      return s ? localizeNumber(s.display) : '–'
+    },
+    higherIsBetter: col.higherIsBetter,
+  }
 }
 
-function TeamStatsView({ seasonType }: { seasonType: number }) {
-  const { data, error, isPending, refetch } = useTeamStats(seasonType)
+function advancedColumn(metric: AdvancedMetric, side: AdvancedSide): RankingColumn<AdvancedTeamStats> {
+  return {
+    key: metric.key,
+    label: metric.short,
+    title: metric.label,
+    value: (team) => team[side][metric.key],
+    // Die Einheit steht schon im Spaltenkopf
+    display: (team) => formatAdvanced(metric, team[side][metric.key], false),
+    higherIsBetter: directionFor(metric, side),
+  }
+}
+
+const BASIC_COLUMNS: Record<Unit, RankingColumn<TeamStatLine>[]> = {
+  offense: OFFENSE.map(basicColumn),
+  defense: DEFENSE.map(basicColumn),
+}
+
+const ADVANCED_COLUMNS: Record<Unit, RankingColumn<AdvancedTeamStats>[]> = {
+  offense: metricsFor('off').map((m) => advancedColumn(m, 'off')),
+  defense: metricsFor('def').map((m) => advancedColumn(m, 'def')),
+}
+
+function RankingTable<Row extends { teamId: string }>({
+  rows,
+  columns,
+  sortKey,
+  onSort,
+  caption,
+}: {
+  rows: Row[]
+  columns: RankingColumn<Row>[]
+  sortKey: string
+  onSort: (key: string) => void
+  caption: string
+}) {
   const { favoriteTeamId } = useSettings()
-  const [unit, setUnit] = useHistoryState<'offense' | 'defense'>('unit', 'offense')
-  const columns = unit === 'offense' ? OFFENSE : DEFENSE
-  const [sortKey, setSortKey] = useHistoryState<string>('sort', 'ppg')
   const sortCol = columns.find((c) => c.key === sortKey) ?? columns[0]!
 
-  const rows = useMemo(() => {
-    const list = [...(data?.teams ?? [])]
-    list.sort((a, b) => {
-      const va = valueOf(a, sortCol) ?? -Infinity
-      const vb = valueOf(b, sortCol) ?? -Infinity
-      return sortCol.higherIsBetter ? vb - va : va - vb
-    })
-    return list
-  }, [data, sortCol])
+  const sorted = useMemo(() => {
+    const compare = compareValues(sortCol.higherIsBetter)
+    const values = rows.map(sortCol.value)
+    return rows
+      .map((row, i) => ({ row, value: values[i], rank: rankAmong(values, values[i], sortCol.higherIsBetter) }))
+      .sort((a, b) => compare(a.value, b.value))
+  }, [rows, sortCol])
 
+  return (
+    <div className="card overflow-hidden">
+      <ScrollX>
+        <table className="w-full text-sm tabular">
+          <caption className="sr-only">{caption}</caption>
+          <thead>
+            <tr className="border-b border-line text-[11px] text-ink-3">
+              {/* Rang + Team in einer fixierten Spalte – zwei sticky-Spalten mit festem Versatz überlappen sich */}
+              <th scope="col" className="sticky-edge sticky left-0 z-10 bg-surface py-2.5 pr-3 pl-4 text-left font-medium">
+                <span className="flex items-center gap-2">
+                  <span className="w-5 shrink-0 text-right">#</span>
+                  Team
+                </span>
+              </th>
+              {columns.map((c) => (
+                <th
+                  key={c.key}
+                  scope="col"
+                  className="px-1 py-1.5 text-right font-medium"
+                  aria-sort={c.key === sortCol.key ? (c.higherIsBetter === false ? 'ascending' : 'descending') : 'none'}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSort(c.key)}
+                    title={c.title}
+                    className={clsx('tap-dim rounded-md px-1.5 py-1 whitespace-nowrap', c.key === sortCol.key ? 'bg-accent-soft font-semibold text-accent-ink' : 'hover:text-ink')}
+                  >
+                    {c.label}
+                  </button>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {sorted.map(({ row, rank }) => {
+              const team = teamById(row.teamId)
+              if (!team) return null
+              const fav = team.id === favoriteTeamId
+              return (
+                <tr key={row.teamId} className={clsx('border-b border-line last:border-0', fav && 'bg-accent-soft')}>
+                  <th scope="row" className={clsx('sticky-edge sticky left-0 z-10 py-2 pr-3 pl-4 text-left font-medium', fav ? 'bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]' : 'bg-surface')}>
+                    <div className="flex items-center gap-2">
+                      <span className="w-5 shrink-0 text-right text-xs font-normal text-ink-3">{rank}</span>
+                      <Link to={teamPath(team)} className="flex items-center gap-2 hover:underline">
+                        <TeamLogo team={team} size={20} />
+                        <span className="sm:hidden">{team.abbr}</span>
+                        <span className="hidden whitespace-nowrap sm:inline">{team.shortName}</span>
+                      </Link>
+                    </div>
+                  </th>
+                  {columns.map((c) => (
+                    <td key={c.key} className={clsx('px-2.5 py-2 text-right whitespace-nowrap', c.key === sortCol.key ? 'font-semibold text-ink' : 'text-ink-2')}>
+                      {c.display(row)}
+                    </td>
+                  ))}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </ScrollX>
+    </div>
+  )
+}
+
+function BasicRanking({ seasonType, unit, sortKey, onSort }: { seasonType: number; unit: Unit; sortKey: string; onSort: (key: string) => void }) {
+  const { data, error, isPending, refetch } = useTeamStats(seasonType)
   if (error && !data) return <ErrorState error={error} onRetry={() => void refetch()} />
   if (isPending) return <Skeleton className="h-[32rem] rounded-2xl" />
+  return (
+    <RankingTable
+      rows={data?.teams ?? []}
+      columns={BASIC_COLUMNS[unit]}
+      sortKey={sortKey}
+      onSort={onSort}
+      caption={`Team-Statistiken ${unit === 'offense' ? 'Offense' : 'Defense'}`}
+    />
+  )
+}
+
+function AdvancedRanking({
+  seasonType,
+  season,
+  unit,
+  sortKey,
+  onSort,
+}: {
+  seasonType: number
+  season?: number
+  unit: Unit
+  sortKey: string
+  onSort: (key: string) => void
+}) {
+  const { data, error, isPending, refetch } = useAdvancedStats()
+  if (error && !data) {
+    if (error instanceof AdvancedStatsError && error.status === 404) {
+      return <EmptyState title="Advanced Stats noch nicht verfügbar">Die Werte werden täglich aus den nflverse-Daten berechnet.</EmptyState>
+    }
+    return <ErrorState error={error} onRetry={() => void refetch()} />
+  }
+  if (isPending) return <Skeleton className="h-[32rem] rounded-2xl" />
+  const stats = advancedSeason(data, seasonType, season)
+  if (!stats) {
+    return (
+      <EmptyState title={seasonType === 3 ? 'Noch keine Advanced Stats für die Playoffs' : `Noch keine Advanced Stats für ${season ?? 'diese Saison'}`}>
+        nflverse veröffentlicht die Play-by-Play-Daten kurz nach den Spielen, die Werte erscheinen spätestens am nächsten Tag.
+      </EmptyState>
+    )
+  }
+  return (
+    <div className="space-y-3">
+      <RankingTable
+        rows={stats.teams}
+        columns={ADVANCED_COLUMNS[unit]}
+        sortKey={sortKey}
+        onSort={onSort}
+        caption={`Advanced Stats ${unit === 'offense' ? 'Offense' : 'Defense'}`}
+      />
+      <p className="px-1 text-xs text-ink-3">
+        <AdvancedStatsSource stats={stats} />
+      </p>
+      <AdvancedGlossary />
+    </div>
+  )
+}
+
+function TeamStatsView({ seasonType, season }: { seasonType: number; season?: number }) {
+  const [kind, setKind] = useHistoryState<StatKind>('kind', 'basic')
+  const [unit, setUnit] = useHistoryState<Unit>('unit', 'offense')
+  const [sortKey, setSortKey] = useHistoryState<string>('sort', 'ppg')
+  // Beim Wechsel der Spalten wieder nach der ersten sortieren
+  const firstColumn = (k: StatKind, u: Unit) => (k === 'basic' ? BASIC_COLUMNS : ADVANCED_COLUMNS)[u][0]!.key
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <SegmentedControl
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <SegmentedControl<Unit>
           label="Einheit"
           value={unit}
           onChange={(v) => {
             setUnit(v)
-            setSortKey('ppg')
+            setSortKey(firstColumn(kind, v))
           }}
           options={[
             { value: 'offense', label: 'Offense' },
             { value: 'defense', label: 'Defense' },
           ]}
         />
-        <p className="text-xs text-ink-3">Spaltenkopf antippen zum Sortieren · Rang bezieht sich auf die sortierte Spalte</p>
+        <SegmentedControl<StatKind>
+          label="Kennzahlen"
+          value={kind}
+          onChange={(v) => {
+            setKind(v)
+            setSortKey(firstColumn(v, unit))
+          }}
+          options={[
+            { value: 'basic', label: 'Basis' },
+            { value: 'advanced', label: 'Advanced', hint: 'EPA, Success Rate & Co.' },
+          ]}
+        />
+        <p className="w-full text-xs text-ink-3 sm:ml-auto sm:w-auto">Spaltenkopf antippen zum Sortieren · Rang bezieht sich auf die sortierte Spalte</p>
       </div>
-      <div className="card overflow-hidden">
-        <ScrollX>
-          <table className="w-full text-sm tabular">
-            <caption className="sr-only">Team-Statistiken {unit === 'offense' ? 'Offense' : 'Defense'}</caption>
-            <thead>
-              <tr className="border-b border-line text-[11px] text-ink-3">
-                {/* Rang + Team in einer fixierten Spalte – zwei sticky-Spalten mit festem Versatz überlappen sich */}
-                <th scope="col" className="sticky-edge sticky left-0 z-10 bg-surface py-2.5 pr-3 pl-4 text-left font-medium">
-                  <span className="flex items-center gap-2">
-                    <span className="w-5 shrink-0 text-right">#</span>
-                    Team
-                  </span>
-                </th>
-                {columns.map((c) => (
-                  <th key={c.key} scope="col" className="px-1 py-1.5 text-right font-medium" aria-sort={c.key === sortCol.key ? (c.higherIsBetter ? 'descending' : 'ascending') : 'none'}>
-                    <button
-                      type="button"
-                      onClick={() => setSortKey(c.key)}
-                      title={c.title}
-                      className={clsx('tap-dim rounded-md px-1.5 py-1 whitespace-nowrap', c.key === sortCol.key ? 'bg-accent-soft font-semibold text-accent-ink' : 'hover:text-ink')}
-                    >
-                      {c.label}
-                    </button>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((line, i) => {
-                const team = teamById(line.teamId)
-                if (!team) return null
-                const fav = team.id === favoriteTeamId
-                return (
-                  <tr key={line.teamId} className={clsx('border-b border-line last:border-0', fav && 'bg-accent-soft')}>
-                    <th scope="row" className={clsx('sticky-edge sticky left-0 z-10 py-2 pr-3 pl-4 text-left font-medium', fav ? 'bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]' : 'bg-surface')}>
-                      <div className="flex items-center gap-2">
-                        <span className="w-5 shrink-0 text-right text-xs font-normal text-ink-3">{i + 1}</span>
-                        <Link to={teamPath(team)} className="flex items-center gap-2 hover:underline">
-                          <TeamLogo team={team} size={20} />
-                          <span className="sm:hidden">{team.abbr}</span>
-                          <span className="hidden whitespace-nowrap sm:inline">{team.shortName}</span>
-                        </Link>
-                      </div>
-                    </th>
-                    {columns.map((c) => {
-                      const stat = (c.side === 'own' ? line.own : line.opp)[c.stat]
-                      return (
-                        <td key={c.key} className={clsx('px-2.5 py-2 text-right', c.key === sortCol.key ? 'font-semibold text-ink' : 'text-ink-2')}>
-                          {stat?.display ?? '–'}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </ScrollX>
-      </div>
+      {kind === 'basic' ? (
+        <BasicRanking seasonType={seasonType} unit={unit} sortKey={sortKey} onSort={setSortKey} />
+      ) : (
+        <AdvancedRanking seasonType={seasonType} season={season} unit={unit} sortKey={sortKey} onSort={setSortKey} />
+      )}
     </div>
   )
 }
@@ -305,7 +449,7 @@ export default function StatsPage() {
           )}
         </div>
       </PageHeader>
-      {view === 'leaders' ? <LeadersView seasonType={seasonType} /> : <TeamStatsView seasonType={seasonType} />}
+      {view === 'leaders' ? <LeadersView seasonType={seasonType} /> : <TeamStatsView seasonType={seasonType} season={leaders.data?.season} />}
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import clsx from 'clsx'
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import type { Direction } from '../lib/ranking'
 import { RefreshIcon } from './icons'
 
 /**
@@ -118,6 +119,19 @@ export interface SegmentOption<T extends string> {
   hint?: string
 }
 
+/**
+ * Umschalter wie das iOS-Segmented-Control.
+ *
+ * Kein Segment wird je schmaler als seine Beschriftung – in drei Stufen:
+ * 1. Passt es, sind alle Segmente gleich breit (so breit wie das längste Label).
+ * 2. Wird es eng, bekommt jedes Segment mindestens die Breite seines Labels, der Rest wird
+ *    gleichmäßig verteilt.
+ * 3. Reicht selbst das nicht (sehr schmale Displays), lässt sich die Leiste waagerecht wischen.
+ *
+ * Deshalb ein Grid mit `minmax(min-content, 1fr)`-Spalten und nicht Flex mit `flex-1`: Bei
+ * Basis 0 teilt der Browser die Breite stur gleichmäßig auf, längere Labels („Advanced“
+ * neben „Basis“, „Regular Season“ neben „Playoffs“) liefen dann über Segment und Thumb.
+ */
 export function SegmentedControl<T extends string>({
   options,
   value,
@@ -133,15 +147,17 @@ export function SegmentedControl<T extends string>({
   size?: 'sm' | 'md'
   className?: string
 }) {
-  const { containerRef, indicatorRef } = useSlidingIndicator(value)
+  // Neu messen, wenn sich die Auswahl oder die Segmente selbst ändern
+  const { containerRef, indicatorRef } = useSlidingIndicator(`${value}|${options.map((o) => o.value).join('|')}`)
   return (
     <div
       ref={containerRef}
       role="radiogroup"
       aria-label={label}
-      // Grid statt Flex: Alle Segmente gleich breit wie das breiteste Label. Mit flex-1 war die
-      // Leiste nur so breit wie die Summe der Labels → lange Labels liefen aus ihrem Segment.
-      className={clsx('relative inline-grid max-w-full auto-cols-fr grid-flow-col rounded-xl bg-surface-3/70 p-1', className)}
+      className={clsx(
+        'scrollbar-none relative inline-grid max-w-full auto-cols-[minmax(min-content,1fr)] grid-flow-col overflow-x-auto overscroll-x-contain rounded-xl bg-surface-3/70 p-1',
+        className,
+      )}
     >
       {/* Gleitender „Thumb“ wie beim iOS-Segmented-Control */}
       <span
@@ -161,7 +177,8 @@ export function SegmentedControl<T extends string>({
             title={o.hint}
             onClick={() => onChange(o.value)}
             className={clsx(
-              'segment relative min-w-0 rounded-lg font-medium whitespace-nowrap transition-colors duration-200',
+              // Fokusrahmen nach innen – die Leiste kann scrollen und würde ihn sonst beschneiden
+              'segment relative rounded-lg font-medium whitespace-nowrap transition-colors duration-200 focus-visible:-outline-offset-2',
               size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3.5 py-1.5 text-sm',
               active ? 'text-ink' : 'text-ink-2 hover:text-ink',
             )}
@@ -363,6 +380,25 @@ export function InjuryBadge({ status, className }: { status?: string; className?
     >
       {style.label}
       <span className="sr-only"> – {style.title}</span>
+    </span>
+  )
+}
+
+/**
+ * Platz eines Teams unter allen Teams: grün = die besten 8, rot = die schlechtesten 8.
+ * Kennzahlen ohne Wertung (`direction` null, z. B. Pass-Tendenz) bleiben neutral.
+ */
+export function RankBadge({ rank, total, direction = true }: { rank: number; total: number; direction?: Direction }) {
+  const tone = direction === null ? undefined : rank <= 8 ? 'good' : rank > total - 8 ? 'bad' : undefined
+  return (
+    <span
+      className={clsx(
+        'w-12 shrink-0 rounded-full py-0.5 text-center text-xs font-semibold tabular',
+        tone === 'good' ? 'bg-good-soft text-good' : tone === 'bad' ? 'bg-critical-soft text-critical' : 'bg-surface-3 text-ink-2',
+      )}
+      title={direction === null ? `${rank}. höchster Wert von ${total}` : `Platz ${rank} von ${total}`}
+    >
+      {rank}.
     </span>
   )
 }

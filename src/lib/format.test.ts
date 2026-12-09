@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { formatCompactRange, formatRange, localizeNumber, localizeRank, metricHeight, metricWeight } from './format'
+import {
+  formatCompactRange,
+  formatRange,
+  formatSignedDecimal,
+  localizeNumber,
+  localizeRank,
+  metricHeight,
+  metricWeight,
+} from './format'
 import { gameStatusLabel, periodLabel } from './game'
 import type { Game } from '../api/types'
 
@@ -9,6 +17,13 @@ describe('Zahlen & Maße', () => {
     expect(localizeNumber('3,198')).toBe('3.198')
     expect(localizeNumber('104.2')).toBe('104,2')
     expect(localizeNumber('28/43, 315 YDS')).toBe('28/43, 315 YDS')
+  })
+
+  it('zeigt Vorzeichen mit festen Nachkommastellen', () => {
+    expect(formatSignedDecimal(0.1234)).toBe('+0,12')
+    expect(formatSignedDecimal(-0.0456)).toBe('−0,05')
+    expect(formatSignedDecimal(-0.004)).toBe('0,00')
+    expect(formatSignedDecimal(4.52, 1)).toBe('+4,5')
   })
 
   it('rechnet Größe und Gewicht metrisch um', () => {

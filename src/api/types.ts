@@ -208,6 +208,59 @@ export interface TeamStats {
 }
 
 /* ------------------------------------------------------------------ */
+/* Advanced Stats (nflverse)                                           */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Effizienz einer Seite: bei der Offense die eigenen Plays, bei der Defense die der
+ * Gegner. EPA in Punkten pro Play, alle Quoten (auch CPOE und PROE) als Anteil 0–1.
+ * Fehlende Werte sind `undefined` – unbekannt ist nicht 0.
+ */
+export interface AdvancedSideStats {
+  /** Dropbacks und Läufe – die Basis für EPA und Success Rate */
+  plays: number
+  epa?: number
+  sr?: number
+  dropbacks: number
+  passEpa?: number
+  passSr?: number
+  rushes: number
+  rushEpa?: number
+  rushSr?: number
+  explosive?: number
+  cpoe?: number
+  rzDrives: number
+  rzTd?: number
+  sackRate?: number
+  /** Pass Rate over Expected – nur Offense */
+  proe?: number
+}
+
+export interface AdvancedTeamStats {
+  teamId: string
+  games: number
+  off: AdvancedSideStats
+  def: AdvancedSideStats
+}
+
+export interface AdvancedSeasonStats {
+  /** 2 = Regular Season, 3 = Playoffs (wie bei ESPN) */
+  seasonType: number
+  /** letzte enthaltene Woche (Playoffs zählen bei nflverse ab Woche 19) */
+  throughWeek: number
+  games: number
+  teams: AdvancedTeamStats[]
+}
+
+export interface AdvancedStats {
+  season: number
+  generatedAt?: string
+  /** Stand der Play-by-Play-Daten bei nflverse */
+  sourceUpdatedAt?: string
+  seasonTypes: AdvancedSeasonStats[]
+}
+
+/* ------------------------------------------------------------------ */
 /* Spieldetails                                                         */
 /* ------------------------------------------------------------------ */
 
