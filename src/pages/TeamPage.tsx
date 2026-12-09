@@ -2,7 +2,7 @@ import clsx from 'clsx'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useNews, useStandings, useTeamRoster, useTeamSchedule, useTeamStats } from '../api/queries'
-import type { ScheduleGame, TeamStatLine } from '../api/types'
+import type { RosterPlayer, ScheduleGame, TeamStatLine } from '../api/types'
 import type { TeamStatKey } from '../api/normalize'
 import { SearchIcon, StarIcon } from '../components/icons'
 import { NewsList } from '../components/NewsList'
@@ -10,6 +10,7 @@ import { Headshot, TeamLogo } from '../components/TeamLogo'
 import { EmptyState, ErrorState, InjuryBadge, Skeleton, SkeletonList, Tabs } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { formatShortDay, formatTime, metricHeight, metricWeight } from '../lib/format'
+import { groupRosterByPosition, positionGroupKey } from '../lib/roster'
 import { updateSettings, useSettings } from '../lib/settings'
 import { teamByAbbr, type TeamMeta } from '../lib/teams'
 import NotFoundPage from './NotFoundPage'
@@ -112,14 +113,14 @@ function ScheduleTab({ team, season }: { team: TeamMeta; season?: number }) {
 function RosterTab({ team }: { team: TeamMeta }) {
   const { data, error, isPending, refetch } = useTeamRoster(team.id)
   const [query, setQuery] = useState('')
+  const byPosition = useMemo(() => groupRosterByPosition(data?.groups ?? []), [data])
   if (error && !data) return <ErrorState error={error} onRetry={() => void refetch()} />
   if (isPending) return <SkeletonList rows={6} />
   const q = query.trim().toLowerCase()
-  const groups = (data?.groups ?? [])
-    .map((g) => ({
-      ...g,
-      players: q ? g.players.filter((p) => p.name.toLowerCase().includes(q) || p.position.toLowerCase() === q || p.jersey === q) : g.players,
-    }))
+  const matches = (p: RosterPlayer) =>
+    p.name.toLowerCase().includes(q) || p.position.toLowerCase() === q || positionGroupKey(p.position).toLowerCase() === q || p.jersey === q
+  const groups = byPosition
+    .map((g) => ({ ...g, players: q ? g.players.filter(matches) : g.players }))
     .filter((g) => g.players.length > 0)
 
   return (
