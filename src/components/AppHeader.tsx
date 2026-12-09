@@ -11,6 +11,7 @@ import {
   useIsDetailPage,
   usePopToTabRoot,
 } from '../lib/navigation'
+import { largeTitleText } from '../lib/pageTitle'
 import { ChevronLeftIcon, FootballIcon, OfflineIcon, SettingsIcon } from './icons'
 
 interface CompactTitle {
@@ -37,9 +38,7 @@ function useCompactTitle(): CompactTitle {
     let scrolledUnder = false
 
     const publish = () => {
-      // `data-large-title` mit Wert = eigener Kurztitel; ohne Wert (React schreibt "true") = Textinhalt
-      const label = target?.dataset.largeTitle
-      const text = (label && label !== 'true' ? label : target?.textContent?.trim()) || undefined
+      const text = target ? largeTitleText(target) : undefined
       const visible = target !== null && scrolledUnder
       setState((prev) =>
         prev.pathname === pathname && prev.text === text && prev.visible === visible ? prev : { pathname, text, visible },
@@ -135,7 +134,7 @@ export function AppHeader() {
           <span
             key={pathname}
             className={clsx(
-              'max-w-[50%] truncate text-[16px] font-semibold tracking-tight transition duration-200 ease-out',
+              'max-w-[calc(100%-15rem)] truncate text-[16px] font-semibold tracking-tight transition duration-200 ease-out',
               compact.visible ? 'translate-y-0 opacity-100' : 'translate-y-1 opacity-0',
             )}
           >

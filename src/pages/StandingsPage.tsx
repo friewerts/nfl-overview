@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useStandings } from '../api/queries'
 import type { ConferenceStandings, StandingsEntry } from '../api/types'
@@ -7,6 +7,7 @@ import { TeamLogo } from '../components/TeamLogo'
 import { StarIcon } from '../components/icons'
 import { ErrorState, PageHeader, SectionTitle, SegmentedControl, Skeleton } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useHistoryState } from '../hooks/useHistoryState'
 import { formatSigned } from '../lib/format'
 import { useSettings } from '../lib/settings'
 import { teamPath } from '../lib/teams'
@@ -217,8 +218,8 @@ function PlayoffPicture({ conference, favoriteTeamId }: { conference: Conference
 export default function StandingsPage() {
   const { data, error, isPending, refetch } = useStandings()
   const { favoriteTeamId } = useSettings()
-  const [view, setView] = useState<View>('division')
-  const [conf, setConf] = useState<Conf>(() => {
+  const [view, setView] = useHistoryState<View>('view', 'division')
+  const [conf, setConf] = useHistoryState<Conf>('conf', () => {
     const fav = favoriteTeamId && data?.byTeamId[favoriteTeamId]
     return fav ? fav.conferenceAbbr : 'AFC'
   })

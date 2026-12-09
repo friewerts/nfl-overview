@@ -25,6 +25,13 @@ Läuft als statische Seite auf GitHub Pages unter **[nfl.fredie.io](https://nfl.
 - **Lieblingsteam** – wird überall hervorgehoben und erscheint auf der Startseite oben.
 - **PWA** – installierbar (Android, iOS, Desktop), Hell/Dunkel/System, offline nutzbar mit den zuletzt
   geladenen Daten, Hinweis bei neuen Versionen.
+- **Wie eine native App** – Detailseiten schieben sich von rechts herein und beim Zurückgehen wieder
+  hinaus (View Transitions, auch bei Browser-Zurück), Tab-Wechsel blenden über. Navigationsleiste mit
+  Zurück-Button und Titel, der beim Scrollen einblendet; Tab-Leiste mit gleitendem Indikator (aktiven
+  Tab erneut antippen → nach oben bzw. zurück zur Startseite des Tabs). Pull-to-Refresh, in der
+  installierten iPhone-App Wischen vom linken Rand für „Zurück“, Touch-Feedback auf Karten und Zeilen.
+  Zurück auf einer Seite sind Tab, Ansicht und Scroll-Position wie verlassen.
+  Bei „Bewegung reduzieren“ entfallen die Animationen.
 
 ## Datenquellen
 
@@ -68,9 +75,10 @@ npm run generate:icons # App-Icons aus dem SVG-Motiv neu erzeugen
 ```
 src/
   api/          ESPN- und Sleeper-Client, Normalisierung, TanStack-Query-Hooks
-  components/   UI-Bausteine (Layout, GameCard, Charts, …)
+  components/   UI-Bausteine (Layout, Navigations-/Tab-Leiste, Gesten, GameCard, Charts, …)
   pages/        eine Datei pro Route (werden einzeln nachgeladen)
-  lib/          Formatierung (deutsch), Einstellungen, Team-Stammdaten, Hilfsfunktionen
+  lib/          Formatierung (deutsch), Einstellungen, Team-Stammdaten, Navigation
+                (Tab-Stapel, Seitenübergänge), Plattform-Erkennung, Hilfsfunktionen
   data/         eingebettete Team-Stammdaten
 scripts/        Build-Hilfen (404.html, Team-Daten, Icons)
 ```

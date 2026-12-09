@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { useParams } from 'react-router'
 import { useGameSummary } from '../api/queries'
 import { GameFantasy } from '../components/game/GameFantasy'
@@ -9,13 +8,14 @@ import { WinProbabilityChart } from '../components/game/WinProbabilityChart'
 import { RefreshButton } from '../components/RefreshButton'
 import { ErrorState, SectionTitle, Skeleton, TabPanel, Tabs } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useHistoryState } from '../hooks/useHistoryState'
 
 type Tab = 'overview' | 'team' | 'players' | 'drives' | 'fantasy'
 
 export default function GamePage() {
   const { id = '' } = useParams()
   const { data, error, isPending, isFetching, dataUpdatedAt, refetch } = useGameSummary(id)
-  const [tab, setTab] = useState<Tab>('overview')
+  const [tab, setTab] = useHistoryState<Tab>('tab', 'overview')
   const game = data?.game
   useDocumentTitle(game ? `${game.away.team.abbr} @ ${game.home.team.abbr}` : 'Spiel')
 

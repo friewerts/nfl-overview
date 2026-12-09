@@ -13,7 +13,9 @@ export function Layout() {
   useEffect(() => applyTheme(theme), [theme])
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    // overflow-x-clip: Die beim Wischen verschobene Seite darf die Seite nicht verbreitern
+    // (sonst ändert sich auf Mobilgeräten der Viewport und Übergänge brechen ab)
+    <div className="flex min-h-dvh flex-col overflow-x-clip">
       <a
         href="#main"
         className="sr-only z-50 rounded-lg bg-surface px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"

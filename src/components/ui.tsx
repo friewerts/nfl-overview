@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { RefreshIcon } from './icons'
 
 /**
@@ -204,10 +204,13 @@ export function Tabs<T extends string>({
   )
 }
 
-/** Inhalt eines Tabs – blendet beim Wechsel sanft ein */
+/** Inhalt eines Tabs – blendet beim Wechsel sanft ein (nicht schon beim Öffnen der Seite) */
 export function TabPanel({ tabKey, children }: { tabKey: string; children: ReactNode }) {
+  const [initialKey] = useState(tabKey)
+  const [switched, setSwitched] = useState(false)
+  if (!switched && tabKey !== initialKey) setSwitched(true)
   return (
-    <div key={tabKey} role="tabpanel" className="animate-content-in">
+    <div key={tabKey} role="tabpanel" className={switched ? 'animate-content-in' : undefined}>
       {children}
     </div>
   )

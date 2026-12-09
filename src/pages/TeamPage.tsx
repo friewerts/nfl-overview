@@ -9,6 +9,7 @@ import { NewsList } from '../components/NewsList'
 import { Headshot, TeamLogo } from '../components/TeamLogo'
 import { EmptyState, ErrorState, InjuryBadge, Skeleton, SkeletonList, TabPanel, Tabs } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useHistoryState } from '../hooks/useHistoryState'
 import { formatShortDay, formatTime, metricHeight, metricWeight } from '../lib/format'
 import { groupRosterByPosition, positionGroupKey } from '../lib/roster'
 import { updateSettings, useSettings } from '../lib/settings'
@@ -290,7 +291,7 @@ export default function TeamPage() {
   const team = teamByAbbr(abbr)
   const { data: standings } = useStandings()
   const { favoriteTeamId } = useSettings()
-  const [tab, setTab] = useState<Tab>('schedule')
+  const [tab, setTab] = useHistoryState<Tab>('tab', 'schedule')
   useDocumentTitle(team?.displayName)
 
   const entry = team ? standings?.byTeamId[team.id] : undefined

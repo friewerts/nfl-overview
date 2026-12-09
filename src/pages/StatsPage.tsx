@@ -8,6 +8,7 @@ import { ChevronDownIcon, SparklesIcon } from '../components/icons'
 import { Headshot, TeamLogo } from '../components/TeamLogo'
 import { ErrorState, PageHeader, SegmentedControl, Skeleton } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useHistoryState } from '../hooks/useHistoryState'
 import { localizeNumber } from '../lib/format'
 import { useSettings } from '../lib/settings'
 import { teamById, teamPath } from '../lib/teams'
@@ -158,9 +159,9 @@ function valueOf(line: TeamStatLine, col: StatColumn): number | undefined {
 function TeamStatsView({ seasonType }: { seasonType: number }) {
   const { data, error, isPending, refetch } = useTeamStats(seasonType)
   const { favoriteTeamId } = useSettings()
-  const [unit, setUnit] = useState<'offense' | 'defense'>('offense')
+  const [unit, setUnit] = useHistoryState<'offense' | 'defense'>('unit', 'offense')
   const columns = unit === 'offense' ? OFFENSE : DEFENSE
-  const [sortKey, setSortKey] = useState('ppg')
+  const [sortKey, setSortKey] = useHistoryState<string>('sort', 'ppg')
   const sortCol = columns.find((c) => c.key === sortKey) ?? columns[0]!
 
   const rows = useMemo(() => {
@@ -258,9 +259,9 @@ function TeamStatsView({ seasonType }: { seasonType: number }) {
 /* ------------------------------------------------------------------ */
 
 export default function StatsPage() {
-  const [view, setView] = useState<View>('leaders')
+  const [view, setView] = useHistoryState<View>('view', 'leaders')
   const leaders = useLeaders(2)
-  const [seasonType, setSeasonType] = useState(2)
+  const [seasonType, setSeasonType] = useHistoryState<number>('seasonType', 2)
   const playoffsAvailable = (leaders.data?.currentSeasonType ?? 2) >= 3
   useDocumentTitle('Statistiken')
 
