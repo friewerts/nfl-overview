@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useId, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { RefreshIcon } from './icons'
 
 /* ------------------------------------------------------------------ */
@@ -36,6 +36,24 @@ export function SectionTitle({ children, aside, className }: { children: ReactNo
     <div className={clsx('mb-2 flex items-baseline justify-between gap-3 px-1', className)}>
       <h2 className="text-sm font-semibold tracking-wide text-ink-2 uppercase">{children}</h2>
       {aside && <div className="text-xs text-ink-3">{aside}</div>}
+    </div>
+  )
+}
+
+/**
+ * Horizontal scrollbarer Bereich für breite Tabellen. Setzt data-scrolled,
+ * sobald nach rechts gescrollt wurde – das blendet an Zellen mit .sticky-edge
+ * eine Kante ein.
+ */
+export function ScrollX({ children, className }: { children: ReactNode; className?: string }) {
+  const [scrolled, setScrolled] = useState(false)
+  return (
+    <div
+      className={clsx('overflow-x-auto', className)}
+      data-scrolled={scrolled || undefined}
+      onScroll={(e) => setScrolled(e.currentTarget.scrollLeft > 0)}
+    >
+      {children}
     </div>
   )
 }
@@ -88,7 +106,7 @@ export function SegmentedControl<T extends string>({
             className={clsx(
               'min-w-0 flex-1 rounded-lg font-medium whitespace-nowrap transition-colors',
               size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3.5 py-1.5 text-sm',
-              active ? 'bg-surface text-ink shadow-sm ring-1 ring-line' : 'text-ink-2 hover:text-ink',
+              active ? 'bg-segment-active text-ink shadow-sm ring-1 ring-line' : 'text-ink-2 hover:text-ink',
             )}
           >
             {o.label}

@@ -4,7 +4,7 @@ import type { Drive, Game, GameLeader, GameSummary, PlayerStatCategory, ScoringP
 import { formatDay, formatNumber, formatTime } from '../../lib/format'
 import { periodLabel } from '../../lib/game'
 import { Headshot, TeamLogo } from '../TeamLogo'
-import { EmptyState, InjuryBadge, SectionTitle } from '../ui'
+import { EmptyState, InjuryBadge, ScrollX, SectionTitle } from '../ui'
 
 function teamFor(game: Game, teamId?: string): TeamInfo | undefined {
   if (!teamId) return undefined
@@ -184,14 +184,14 @@ export function TeamStatsComparison({ summary }: { summary: GameSummary }) {
 
 function StatTable({ category, team }: { category: PlayerStatCategory; team: TeamInfo }) {
   return (
-    <div className="overflow-x-auto">
+    <ScrollX>
       <table className="w-full min-w-[22rem] text-sm tabular">
         <caption className="sr-only">
           {category.label} – {team.displayName}
         </caption>
         <thead>
           <tr className="text-[11px] text-ink-3">
-            <th scope="col" className="sticky left-0 bg-surface py-1.5 pr-2 text-left font-medium">
+            <th scope="col" className="sticky-edge sticky left-0 bg-surface py-1.5 pr-2 text-left font-medium">
               <span className="flex items-center gap-1.5">
                 <TeamLogo team={team} size={16} /> {team.abbr}
               </span>
@@ -206,14 +206,17 @@ function StatTable({ category, team }: { category: PlayerStatCategory; team: Tea
         <tbody>
           {category.athletes.map((a) => (
             <tr key={a.id || a.name} className="border-t border-line">
-              <th scope="row" className="sticky left-0 max-w-[10rem] truncate bg-surface py-1.5 pr-2 text-left font-medium">
-                {a.id ? (
-                  <Link to={`/players/${a.id}`} className="hover:underline">
-                    {a.name}
-                  </Link>
-                ) : (
-                  a.name
-                )}
+              {/* Kürzen im inneren Span: overflow:hidden an der Zelle würde die .sticky-edge-Kante abschneiden */}
+              <th scope="row" className="sticky-edge sticky left-0 bg-surface py-1.5 pr-2 text-left font-medium">
+                <span className="block max-w-[10rem] truncate">
+                  {a.id ? (
+                    <Link to={`/players/${a.id}`} className="hover:underline">
+                      {a.name}
+                    </Link>
+                  ) : (
+                    a.name
+                  )}
+                </span>
               </th>
               {a.stats.map((s, i) => (
                 <td key={i} className="px-1.5 py-1.5 text-right text-ink-2">
@@ -224,7 +227,7 @@ function StatTable({ category, team }: { category: PlayerStatCategory; team: Tea
           ))}
         </tbody>
       </table>
-    </div>
+    </ScrollX>
   )
 }
 
