@@ -19,7 +19,6 @@ export default function GamePage() {
   const game = data?.game
   useDocumentTitle(game ? `${game.away.team.abbr} @ ${game.home.team.abbr}` : 'Spiel')
 
-
   return (
     <div className="space-y-4">
       {data && (
