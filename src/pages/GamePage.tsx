@@ -1,47 +1,36 @@
-import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import { useGameSummary } from '../api/queries'
 import { GameFantasy } from '../components/game/GameFantasy'
 import { Drives, GameInfo, GameLeaders, Injuries, PlayerStats, ScoringPlays, TeamStatsComparison } from '../components/game/GameDetails'
 import { GameHero } from '../components/game/GameHero'
 import { LiveSituation } from '../components/game/LiveSituation'
 import { WinProbabilityChart } from '../components/game/WinProbabilityChart'
-import { ChevronLeftIcon } from '../components/icons'
 import { RefreshButton } from '../components/RefreshButton'
-import { ErrorState, SectionTitle, Skeleton, Tabs } from '../components/ui'
+import { ErrorState, SectionTitle, Skeleton, TabPanel, Tabs } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
+import { useHistoryState } from '../hooks/useHistoryState'
 
 type Tab = 'overview' | 'team' | 'players' | 'drives' | 'fantasy'
 
 export default function GamePage() {
   const { id = '' } = useParams()
-  const navigate = useNavigate()
   const { data, error, isPending, isFetching, dataUpdatedAt, refetch } = useGameSummary(id)
-  const [tab, setTab] = useState<Tab>('overview')
+  const [tab, setTab] = useHistoryState<Tab>('tab', 'overview')
   const game = data?.game
   useDocumentTitle(game ? `${game.away.team.abbr} @ ${game.home.team.abbr}` : 'Spiel')
 
-  const back = () => (window.history.length > 1 ? navigate(-1) : navigate('/'))
-
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={back}
-          className="-ml-2 inline-flex items-center gap-1 rounded-full px-2 py-1.5 text-sm text-ink-2 hover:bg-surface-3 hover:text-ink"
-        >
-          <ChevronLeftIcon size={18} /> Zurück
-        </button>
-        {data && (
+      {data && (
+        <div className="flex justify-end">
           <RefreshButton
             updatedAt={dataUpdatedAt}
             fetching={isFetching}
             onRefresh={() => void refetch()}
             live={game?.state === 'in'}
           />
-        )}
-      </div>
+        </div>
+      )}
 
       {error && !data && <ErrorState error={error} onRetry={() => void refetch()} />}
       {isPending && (
@@ -77,7 +66,7 @@ export default function GamePage() {
                   { value: 'fantasy', label: 'Fantasy' },
                 ]}
               />
-              <div role="tabpanel">
+              <TabPanel tabKey={tab}>
                 {tab === 'overview' && (
                   <div className="space-y-6">
                     {data.winProbability.length > 1 && (
@@ -112,7 +101,7 @@ export default function GamePage() {
                 {tab === 'players' && <PlayerStats summary={data} />}
                 {tab === 'drives' && <Drives drives={data.drives} game={game} />}
                 {tab === 'fantasy' && <GameFantasy game={game} />}
-              </div>
+              </TabPanel>
             </>
           )}
         </>

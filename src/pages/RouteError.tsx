@@ -23,7 +23,7 @@ export function RouteError() {
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="mt-5 rounded-full bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+          className="tap mt-5 rounded-full bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90"
         >
           Neu laden
         </button>

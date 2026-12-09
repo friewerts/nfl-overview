@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { useFantasySeason, usePlayerGameLog, usePlayerProfile, useSleeperState } from '../api/queries'
 import { FANTASY_POSITIONS, findFantasyMatch, type FantasyPosition } from '../api/sleeper'
 import type { GameLog } from '../api/player'
-import { ChevronLeftIcon, SparklesIcon } from '../components/icons'
+import { SparklesIcon } from '../components/icons'
 import { Headshot, TeamLogo } from '../components/TeamLogo'
 import { Card, EmptyState, ErrorState, InjuryBadge, ScrollX, SegmentedControl, SectionTitle, Skeleton } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
@@ -34,7 +34,7 @@ function FantasyTeaser({ name, position, teamAbbr }: { name: string; position?: 
   if (!fantasyPosition || !match) return null
   const ppg = match.gp ? match.pts[scoring] / match.gp : 0
   return (
-    <Link to={`/fantasy/${match.playerId}`} className="card flex items-center gap-3 p-4 hover:border-line-strong">
+    <Link to={`/fantasy/${match.playerId}`} className="card tap flex items-center gap-3 p-4 hover:border-line-strong">
       <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accent-soft text-accent-ink">
         <SparklesIcon size={18} />
       </span>
@@ -140,23 +140,13 @@ function GameLogTable({ log }: { log: GameLog }) {
 
 export default function PlayerPage() {
   const { id = '' } = useParams()
-  const navigate = useNavigate()
   const profile = usePlayerProfile(id)
   const gamelog = usePlayerGameLog(id)
   const p = profile.data
   useDocumentTitle(p?.name ?? 'Spieler')
-  const back = () => (window.history.length > 1 ? navigate(-1) : navigate('/'))
 
   return (
     <div className="space-y-5">
-      <button
-        type="button"
-        onClick={back}
-        className="-ml-2 inline-flex items-center gap-1 rounded-full px-2 py-1.5 text-sm text-ink-2 hover:bg-surface-3 hover:text-ink"
-      >
-        <ChevronLeftIcon size={18} /> Zurück
-      </button>
-
       {profile.error && !p && <ErrorState error={profile.error} onRetry={() => void profile.refetch()} />}
       {profile.isPending && <Skeleton className="h-40 rounded-2xl" />}
 
@@ -167,7 +157,9 @@ export default function PlayerPage() {
             <div className="flex items-center gap-4 p-5">
               <Headshot src={p.headshot} name={p.name} size={88} />
               <div className="min-w-0 flex-1">
-                <h1 className="truncate text-2xl font-bold tracking-tight">{p.name}</h1>
+                <h1 data-large-title className="truncate text-2xl font-bold tracking-tight">
+                  {p.name}
+                </h1>
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-2">
                   {p.jersey && <span className="font-semibold text-ink">#{p.jersey}</span>}
                   <span>{p.positionName ?? p.position}</span>

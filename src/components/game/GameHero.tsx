@@ -45,7 +45,7 @@ export function GameHero({ game }: { game: Game }) {
   const status = gameStatusLabel(game)
   const showScores = game.state !== 'pre' && game.away.score !== null
   return (
-    <div className="card overflow-hidden">
+    <div className="card overflow-hidden" data-large-title={`${game.away.team.abbr} @ ${game.home.team.abbr}`}>
       <div
         className="h-1"
         style={{ background: `linear-gradient(90deg, ${game.away.team.color} 0 50%, ${game.home.team.color} 50% 100%)` }}

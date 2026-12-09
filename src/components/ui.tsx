@@ -1,6 +1,50 @@
 import clsx from 'clsx'
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { RefreshIcon } from './icons'
+
+/**
+ * Gleitender Indikator (Thumb/Unterstrich) unter dem aktiven Element einer Leiste.
+ * Positioniert direkt am DOM – das aktive Element trägt `data-active="true"`.
+ */
+function useSlidingIndicator(activeKey: string, inset = 0) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const indicatorRef = useRef<HTMLSpanElement>(null)
+  const firstRun = useRef(true)
+
+  useLayoutEffect(() => {
+    const container = containerRef.current
+    const indicator = indicatorRef.current
+    if (!container || !indicator) return
+    const place = () => {
+      const active = container.querySelector<HTMLElement>('[data-active="true"]')
+      if (!active) {
+        indicator.style.opacity = '0'
+        return
+      }
+      indicator.style.opacity = '1'
+      indicator.style.width = `${active.offsetWidth - inset * 2}px`
+      indicator.style.transform = `translateX(${active.offsetLeft + inset}px)`
+    }
+    place()
+    // Aktives Element in einer scrollbaren Leiste ins Bild holen (nur waagerecht)
+    const active = container.querySelector<HTMLElement>('[data-active="true"]')
+    if (active && container.scrollWidth > container.clientWidth) {
+      const left = active.offsetLeft - (container.clientWidth - active.offsetWidth) / 2
+      container.scrollTo({ left, behavior: firstRun.current ? 'instant' : 'smooth' })
+    }
+    // Erst nach der ersten Positionierung animieren
+    const frame = requestAnimationFrame(() => indicator.setAttribute('data-ready', ''))
+    firstRun.current = false
+    const observer = new ResizeObserver(place)
+    for (const child of Array.from(container.children)) observer.observe(child)
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
+  }, [activeKey, inset])
+
+  return { containerRef, indicatorRef }
+}
 
 /* ------------------------------------------------------------------ */
 /* Layout                                                               */
@@ -21,7 +65,9 @@ export function PageHeader({
     <header className="mb-4 sm:mb-6">
       <div className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="truncate text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1>
+          <h1 data-large-title className="truncate text-2xl font-bold tracking-tight sm:text-3xl">
+            {title}
+          </h1>
           {subtitle && <p className="mt-0.5 truncate text-sm text-ink-2">{subtitle}</p>}
         </div>
         {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
@@ -87,12 +133,20 @@ export function SegmentedControl<T extends string>({
   size?: 'sm' | 'md'
   className?: string
 }) {
+  const { containerRef, indicatorRef } = useSlidingIndicator(value)
   return (
     <div
+      ref={containerRef}
       role="radiogroup"
       aria-label={label}
-      className={clsx('inline-flex max-w-full rounded-xl bg-surface-3/70 p-1', className)}
+      className={clsx('relative inline-flex max-w-full rounded-xl bg-surface-3/70 p-1', className)}
     >
+      {/* Gleitender „Thumb“ wie beim iOS-Segmented-Control */}
+      <span
+        ref={indicatorRef}
+        aria-hidden="true"
+        className="slide-indicator pointer-events-none absolute inset-y-1 left-0 rounded-lg bg-segment-active opacity-0 shadow-sm ring-1 ring-line"
+      />
       {options.map((o) => {
         const active = o.value === value
         return (
@@ -101,12 +155,13 @@ export function SegmentedControl<T extends string>({
             type="button"
             role="radio"
             aria-checked={active}
+            data-active={active}
             title={o.hint}
             onClick={() => onChange(o.value)}
             className={clsx(
-              'min-w-0 flex-1 rounded-lg font-medium whitespace-nowrap transition-colors',
+              'segment relative min-w-0 flex-1 rounded-lg font-medium whitespace-nowrap transition-colors duration-200',
               size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3.5 py-1.5 text-sm',
-              active ? 'bg-segment-active text-ink shadow-sm ring-1 ring-line' : 'text-ink-2 hover:text-ink',
+              active ? 'text-ink' : 'text-ink-2 hover:text-ink',
             )}
           >
             {o.label}
@@ -129,8 +184,14 @@ export function Tabs<T extends string>({
   label: string
 }) {
   const id = useId()
+  const { containerRef, indicatorRef } = useSlidingIndicator(value, 8)
   return (
-    <div role="tablist" aria-label={label} className="scrollbar-none -mx-4 flex gap-1 overflow-x-auto border-b border-line px-4">
+    <div
+      ref={containerRef}
+      role="tablist"
+      aria-label={label}
+      className="scrollbar-none relative -mx-4 flex gap-1 overflow-x-auto overscroll-x-contain border-b border-line px-4"
+    >
       {tabs.map((t) => {
         const active = t.value === value
         return (
@@ -140,22 +201,35 @@ export function Tabs<T extends string>({
             type="button"
             role="tab"
             aria-selected={active}
+            data-active={active}
             onClick={() => onChange(t.value)}
             className={clsx(
-              'relative shrink-0 px-3 py-2.5 text-sm font-medium transition-colors',
+              'relative shrink-0 px-3 py-2.5 text-sm font-medium transition-colors duration-200',
               active ? 'text-ink' : 'text-ink-2 hover:text-ink',
             )}
           >
             {t.label}
-            <span
-              className={clsx(
-                'absolute inset-x-2 -bottom-px h-0.5 rounded-full transition-colors',
-                active ? 'bg-accent' : 'bg-transparent',
-              )}
-            />
           </button>
         )
       })}
+      {/* Gleitender Unterstrich */}
+      <span
+        ref={indicatorRef}
+        aria-hidden="true"
+        className="slide-indicator pointer-events-none absolute bottom-0 left-0 h-0.5 rounded-full bg-accent opacity-0"
+      />
+    </div>
+  )
+}
+
+/** Inhalt eines Tabs – blendet beim Wechsel sanft ein (nicht schon beim Öffnen der Seite) */
+export function TabPanel({ tabKey, children }: { tabKey: string; children: ReactNode }) {
+  const [initialKey] = useState(tabKey)
+  const [switched, setSwitched] = useState(false)
+  if (!switched && tabKey !== initialKey) setSwitched(true)
+  return (
+    <div key={tabKey} role="tabpanel" className={switched ? 'animate-content-in' : undefined}>
+      {children}
     </div>
   )
 }
@@ -225,7 +299,7 @@ export function ErrorState({ error, onRetry, compact }: { error: unknown; onRetr
         <button
           type="button"
           onClick={onRetry}
-          className="mt-4 inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+          className="tap mt-4 inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90"
         >
           <RefreshIcon size={16} /> Erneut versuchen
         </button>

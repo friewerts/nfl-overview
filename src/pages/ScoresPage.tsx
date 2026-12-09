@@ -138,7 +138,7 @@ export default function ScoresPage() {
                   <Link
                     key={team.id}
                     to={teamPath(team)}
-                    className="flex items-center gap-2 rounded-full bg-surface-2 py-1 pr-3 pl-1 text-sm hover:bg-surface-3"
+                    className="tap flex items-center gap-2 rounded-full bg-surface-2 py-1 pr-3 pl-1 text-sm hover:bg-surface-3"
                   >
                     <TeamLogo team={team} size={22} />
                     {team.shortName}

@@ -10,6 +10,9 @@ import './index.css'
 
 const DAY = 24 * 60 * 60 * 1000
 
+// iOS Safari zeigt :active-Zustände (Touch-Feedback) nur, wenn ein Touch-Listener registriert ist
+document.addEventListener('touchstart', () => {}, { passive: true })
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {

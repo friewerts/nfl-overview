@@ -34,7 +34,7 @@ export default function TeamsPage() {
                         key={team.id}
                         to={teamPath(team)}
                         className={clsx(
-                          'card group relative flex items-center gap-3 overflow-hidden p-3 transition-colors hover:border-line-strong',
+                          'card tap group relative flex items-center gap-3 overflow-hidden p-3 hover:border-line-strong',
                           team.id === favoriteTeamId && 'ring-1 ring-accent/50',
                         )}
                       >
