@@ -139,7 +139,9 @@ export function SegmentedControl<T extends string>({
       ref={containerRef}
       role="radiogroup"
       aria-label={label}
-      className={clsx('relative inline-flex max-w-full rounded-xl bg-surface-3/70 p-1', className)}
+      // Grid statt Flex: Alle Segmente gleich breit wie das breiteste Label. Mit flex-1 war die
+      // Leiste nur so breit wie die Summe der Labels → lange Labels liefen aus ihrem Segment.
+      className={clsx('relative inline-grid max-w-full auto-cols-fr grid-flow-col rounded-xl bg-surface-3/70 p-1', className)}
     >
       {/* Gleitender „Thumb“ wie beim iOS-Segmented-Control */}
       <span
@@ -159,7 +161,7 @@ export function SegmentedControl<T extends string>({
             title={o.hint}
             onClick={() => onChange(o.value)}
             className={clsx(
-              'segment relative min-w-0 flex-1 rounded-lg font-medium whitespace-nowrap transition-colors duration-200',
+              'segment relative min-w-0 rounded-lg font-medium whitespace-nowrap transition-colors duration-200',
               size === 'sm' ? 'px-2.5 py-1 text-xs' : 'px-3.5 py-1.5 text-sm',
               active ? 'text-ink' : 'text-ink-2 hover:text-ink',
             )}
