@@ -5,7 +5,7 @@ import { useStandings } from '../api/queries'
 import type { ConferenceStandings, StandingsEntry } from '../api/types'
 import { TeamLogo } from '../components/TeamLogo'
 import { StarIcon } from '../components/icons'
-import { ErrorState, PageHeader, SectionTitle, SegmentedControl, Skeleton } from '../components/ui'
+import { ErrorState, PageHeader, ScrollX, SectionTitle, SegmentedControl, Skeleton } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useHistoryState } from '../hooks/useHistoryState'
 import { formatSigned } from '../lib/format'
@@ -87,12 +87,12 @@ function StandingsTable({
   const columns = hideGb ? COLUMNS.filter((c) => c.key !== 'gb') : COLUMNS
   return (
     <div className="card @container overflow-hidden">
-      <div className="overflow-x-auto">
+      <ScrollX>
         <table className="w-full text-sm whitespace-nowrap tabular">
           <caption className="sr-only">{title}</caption>
           <thead>
             <tr className="border-b border-line text-[11px] text-ink-3">
-              <th scope="col" className="sticky left-0 z-10 bg-surface py-2.5 pl-4 text-left text-xs font-semibold text-ink">
+              <th scope="col" className="sticky-edge sticky left-0 z-10 bg-surface py-2.5 pl-4 text-left text-xs font-semibold text-ink">
                 {title}
               </th>
               {columns.map((c) => (
@@ -116,7 +116,7 @@ function StandingsTable({
                     cutoff !== undefined && i === cutoff - 1 && 'border-b-2 border-b-line-strong',
                   )}
                 >
-                  <th scope="row" className={clsx('sticky left-0 z-10 py-2 pr-2 pl-4 text-left font-medium', fav ? 'bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]' : 'bg-surface')}>
+                  <th scope="row" className={clsx('sticky-edge sticky left-0 z-10 py-2 pr-2 pl-4 text-left font-medium', fav ? 'bg-[color-mix(in_srgb,var(--accent)_10%,var(--surface))]' : 'bg-surface')}>
                     <Link to={teamPath(e.team)} className="flex items-center gap-2.5 hover:underline">
                       {showSeed && <span className="w-4 text-right text-xs text-ink-3">{e.seed ?? '–'}</span>}
                       <TeamLogo team={e.team} size={22} />
@@ -138,7 +138,7 @@ function StandingsTable({
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollX>
     </div>
   )
 }

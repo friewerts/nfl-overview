@@ -86,6 +86,24 @@ export function SectionTitle({ children, aside, className }: { children: ReactNo
   )
 }
 
+/**
+ * Horizontal scrollbarer Bereich für breite Tabellen. Setzt data-scrolled,
+ * sobald nach rechts gescrollt wurde – das blendet an Zellen mit .sticky-edge
+ * eine Kante ein.
+ */
+export function ScrollX({ children, className }: { children: ReactNode; className?: string }) {
+  const [scrolled, setScrolled] = useState(false)
+  return (
+    <div
+      className={clsx('overflow-x-auto', className)}
+      data-scrolled={scrolled || undefined}
+      onScroll={(e) => setScrolled(e.currentTarget.scrollLeft > 0)}
+    >
+      {children}
+    </div>
+  )
+}
+
 export function Card({ children, className, as: As = 'section' }: { children: ReactNode; className?: string; as?: 'section' | 'div' | 'article' }) {
   return <As className={clsx('card', className)}>{children}</As>
 }
@@ -127,7 +145,7 @@ export function SegmentedControl<T extends string>({
       <span
         ref={indicatorRef}
         aria-hidden="true"
-        className="slide-indicator pointer-events-none absolute inset-y-1 left-0 rounded-lg bg-surface opacity-0 shadow-sm ring-1 ring-line"
+        className="slide-indicator pointer-events-none absolute inset-y-1 left-0 rounded-lg bg-segment-active opacity-0 shadow-sm ring-1 ring-line"
       />
       {options.map((o) => {
         const active = o.value === value

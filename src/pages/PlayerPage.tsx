@@ -5,7 +5,7 @@ import { FANTASY_POSITIONS, findFantasyMatch, type FantasyPosition } from '../ap
 import type { GameLog } from '../api/player'
 import { SparklesIcon } from '../components/icons'
 import { Headshot, TeamLogo } from '../components/TeamLogo'
-import { Card, EmptyState, ErrorState, InjuryBadge, SegmentedControl, SectionTitle, Skeleton } from '../components/ui'
+import { Card, EmptyState, ErrorState, InjuryBadge, ScrollX, SegmentedControl, SectionTitle, Skeleton } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { formatPoints, SCORING_LABELS } from '../lib/fantasy'
 import { formatShortDay, localizeNumber, localizeRank, metricHeight, metricWeight } from '../lib/format'
@@ -72,12 +72,12 @@ function GameLogTable({ log }: { log: GameLog }) {
         )}
       </div>
       <div className="card overflow-hidden">
-        <div className="overflow-x-auto">
+        <ScrollX>
           <table className="w-full text-sm tabular">
             <caption className="sr-only">Gamelog {season.label}</caption>
             <thead>
               <tr className="text-[10px] tracking-wide text-ink-3 uppercase">
-                <th className="sticky left-0 bg-surface" colSpan={1} />
+                <th className="sticky-edge sticky left-0 bg-surface" colSpan={1} />
                 {log.groups.map((g) => (
                   <th key={g.name} colSpan={g.columns.length} scope="colgroup" className="border-l border-line px-2 pt-2 text-left font-semibold">
                     {g.label}
@@ -85,7 +85,7 @@ function GameLogTable({ log }: { log: GameLog }) {
                 ))}
               </tr>
               <tr className="border-b border-line text-[11px] text-ink-3">
-                <th scope="col" className="sticky left-0 z-10 bg-surface py-2 pr-2 pl-4 text-left font-medium">
+                <th scope="col" className="sticky-edge sticky left-0 z-10 bg-surface py-2 pr-2 pl-4 text-left font-medium">
                   Spiel
                 </th>
                 {columns.map((c, i) => (
@@ -98,7 +98,7 @@ function GameLogTable({ log }: { log: GameLog }) {
             <tbody>
               {[...season.rows].reverse().map((r) => (
                 <tr key={r.eventId} className="border-b border-line last:border-0">
-                  <th scope="row" className="sticky left-0 z-10 bg-surface py-2 pr-3 pl-4 text-left font-medium whitespace-nowrap">
+                  <th scope="row" className="sticky-edge sticky left-0 z-10 bg-surface py-2 pr-3 pl-4 text-left font-medium whitespace-nowrap">
                     <Link to={`/game/${r.eventId}`} className="flex items-center gap-2 hover:underline">
                       <span className="w-8 text-xs text-ink-3">{r.week ? `W${r.week}` : formatShortDay(r.date)}</span>
                       <span className="text-xs text-ink-3">{r.atVs}</span>
@@ -120,7 +120,7 @@ function GameLogTable({ log }: { log: GameLog }) {
               ))}
               {season.totals && (
                 <tr className="bg-surface-2 font-semibold">
-                  <th scope="row" className="sticky left-0 z-10 bg-surface-2 py-2 pl-4 text-left">
+                  <th scope="row" className="sticky-edge sticky left-0 z-10 bg-surface-2 py-2 pl-4 text-left">
                     Gesamt
                   </th>
                   {season.totals.map((s, i) => (
@@ -132,7 +132,7 @@ function GameLogTable({ log }: { log: GameLog }) {
               )}
             </tbody>
           </table>
-        </div>
+        </ScrollX>
       </div>
     </section>
   )
