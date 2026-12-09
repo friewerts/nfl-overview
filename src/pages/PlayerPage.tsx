@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useFantasySeason, usePlayerGameLog, usePlayerProfile, useSleeperState } from '../api/queries'
 import { FANTASY_POSITIONS, findFantasyMatch, type FantasyPosition } from '../api/sleeper'
-import type { GameLog } from '../api/player'
+import type { GameLog, GameLogRow } from '../api/player'
 import { SparklesIcon } from '../components/icons'
 import { Headshot, TeamLogo } from '../components/TeamLogo'
 import { Card, EmptyState, ErrorState, InjuryBadge, ScrollX, SegmentedControl, SectionTitle, Skeleton } from '../components/ui'
@@ -52,11 +52,27 @@ function FantasyTeaser({ name, position, teamAbbr }: { name: string; position?: 
   )
 }
 
+const RESULT_LETTER: Record<string, string> = { W: 'S', L: 'N', T: 'U' }
+
+function resultClass(result: string | undefined): string {
+  return result === 'W' ? 'text-good' : result === 'L' ? 'text-critical' : 'text-ink-2'
+}
+
+/** Bilanz aus den Spielergebnissen, z. B. "9-3" bzw. "9-3-1" mit Unentschieden */
+function seasonRecord(rows: GameLogRow[]): string | undefined {
+  const count = (r: string) => rows.filter((row) => row.result === r).length
+  const [w, l, t] = [count('W'), count('L'), count('T')]
+  if (w + l + t === 0) return undefined
+  return t ? `${w}-${l}-${t}` : `${w}-${l}`
+}
+
 function GameLogTable({ log }: { log: GameLog }) {
   const [seasonIndex, setSeasonIndex] = useState(0)
   const season = log.seasons[seasonIndex] ?? log.seasons[0]
   if (!season) return <EmptyState title="Keine Spiele in dieser Saison" />
   const columns = log.groups.flatMap((g) => g.columns.map((c, i) => ({ group: g.label, label: c, first: i === 0 })))
+  const hasResults = season.rows.some((r) => r.result)
+  const record = seasonRecord(season.rows)
   return (
     <section>
       <div className="mb-2 flex items-center justify-between gap-2 px-1">
@@ -77,7 +93,8 @@ function GameLogTable({ log }: { log: GameLog }) {
             <caption className="sr-only">Gamelog {season.label}</caption>
             <thead>
               <tr className="text-[10px] tracking-wide text-ink-3 uppercase">
-                <th className="sticky-edge sticky left-0 bg-surface" colSpan={1} />
+                <th className="sticky-edge sticky left-0 z-10 bg-surface" />
+                {hasResults && <th />}
                 {log.groups.map((g) => (
                   <th key={g.name} colSpan={g.columns.length} scope="colgroup" className="border-l border-line px-2 pt-2 text-left font-semibold">
                     {g.label}
@@ -85,9 +102,14 @@ function GameLogTable({ log }: { log: GameLog }) {
                 ))}
               </tr>
               <tr className="border-b border-line text-[11px] text-ink-3">
-                <th scope="col" className="sticky-edge sticky left-0 z-10 bg-surface py-2 pr-2 pl-4 text-left font-medium">
+                <th scope="col" className="sticky-edge sticky left-0 z-10 bg-surface py-2 pr-3 pl-4 text-left font-medium">
                   Spiel
                 </th>
+                {hasResults && (
+                  <th scope="col" className="px-2 py-2 text-left font-medium">
+                    Ergebnis
+                  </th>
+                )}
                 {columns.map((c, i) => (
                   <th key={i} scope="col" className={`px-2 py-2 text-right font-medium whitespace-nowrap ${c.first ? 'border-l border-line' : ''}`}>
                     {c.label}
@@ -98,34 +120,37 @@ function GameLogTable({ log }: { log: GameLog }) {
             <tbody>
               {[...season.rows].reverse().map((r) => (
                 <tr key={r.eventId} className="border-b border-line last:border-0">
+                  {/* Feste Spalte bewusst schmal: Woche, @/vs und Gegner. Feste Breiten + shrink-0,
+                      damit die Zeilen untereinander fluchten (sonst staucht die breiteste Zeile ihre Spans). */}
                   <th scope="row" className="sticky-edge sticky left-0 z-10 bg-surface py-2 pr-3 pl-4 text-left font-medium whitespace-nowrap">
-                    <Link to={`/game/${r.eventId}`} className="flex items-center gap-2 hover:underline">
-                      <span className="w-8 text-xs text-ink-3">{r.week ? `W${r.week}` : formatShortDay(r.date)}</span>
-                      <span className="text-xs text-ink-3">{r.atVs}</span>
+                    <Link to={`/game/${r.eventId}`} className="flex items-center gap-1.5 hover:underline">
+                      <span className="w-7 shrink-0 text-xs text-ink-3">{r.week ? `W${r.week}` : formatShortDay(r.date)}</span>
+                      <span className="w-4 shrink-0 text-center text-[11px] text-ink-3">{r.atVs}</span>
                       {r.opponent && <TeamLogo team={r.opponent} size={18} />}
                       <span>{r.opponent?.abbr}</span>
-                      {r.result && (
-                        <span className={`text-xs font-semibold ${r.result === 'W' ? 'text-good' : r.result === 'L' ? 'text-critical' : 'text-ink-2'}`}>
-                          {r.result === 'W' ? 'S' : r.result === 'L' ? 'N' : 'U'} {r.score}
-                        </span>
-                      )}
                     </Link>
                   </th>
+                  {hasResults && (
+                    <td className={`px-2 py-2 text-xs font-semibold whitespace-nowrap ${resultClass(r.result)}`}>
+                      {r.result && `${RESULT_LETTER[r.result] ?? r.result} ${r.score ?? ''}`}
+                    </td>
+                  )}
                   {r.stats.map((s, i) => (
                     <td key={i} className={`px-2 py-2 text-right text-ink-2 ${columns[i]?.first ? 'border-l border-line' : ''}`}>
-                      {s}
+                      {localizeNumber(s)}
                     </td>
                   ))}
                 </tr>
               ))}
               {season.totals && (
                 <tr className="bg-surface-2 font-semibold">
-                  <th scope="row" className="sticky-edge sticky left-0 z-10 bg-surface-2 py-2 pl-4 text-left">
+                  <th scope="row" className="sticky-edge sticky left-0 z-10 bg-surface-2 py-2 pr-3 pl-4 text-left">
                     Gesamt
                   </th>
+                  {hasResults && <td className="px-2 py-2 text-xs whitespace-nowrap text-ink-2">{record}</td>}
                   {season.totals.map((s, i) => (
                     <td key={i} className={`px-2 py-2 text-right ${columns[i]?.first ? 'border-l border-line' : ''}`}>
-                      {s}
+                      {localizeNumber(s)}
                     </td>
                   ))}
                 </tr>
