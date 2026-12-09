@@ -12,7 +12,9 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- Nicht "black-translucent": Seit iOS 26 legt das System bei installierten Web-Apps damit eine
+         Liquid-Glass-Unschärfe über den oberen Rand. Mit "default" färbt iOS die Statusleiste über theme-color. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="NFL" />
     <meta property="og:title" content="NFL Overview" />
     <meta property="og:description" content="Live-Scores, Spielplan, Tabellen, Statistiken, Fantasy und News zur NFL." />

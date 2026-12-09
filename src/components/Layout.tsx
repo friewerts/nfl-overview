@@ -48,7 +48,9 @@ export function Layout() {
         Zum Inhalt springen
       </a>
 
-      <header className="safe-top sticky top-0 z-30 border-b border-line backdrop-blur-xl" style={{ background: 'var(--header-bg)' }}>
+      {/* Bewusst deckend und ohne backdrop-blur: iOS (ab 26) blendet die Unschärfe am oberen Rand
+          nur aus, wenn dort ein deckendes fixed/sticky-Element sitzt. */}
+      <header className="safe-top sticky top-0 z-30 border-b border-line bg-bg">
         <div className="mx-auto flex h-14 max-w-6xl items-center gap-4 px-4">
           <Link to="/" className="flex items-center gap-2.5 font-semibold tracking-tight" aria-label="NFL Overview – Startseite">
             <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#2f86ea] to-[#1b4fa0] text-white shadow-sm">
