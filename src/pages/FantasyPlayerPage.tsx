@@ -1,8 +1,7 @@
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { useFantasyGameLog, useSleeperPlayer, useSleeperState } from '../api/queries'
 import { sleeperHeadshot, sleeperTeam } from '../api/sleeper'
 import { FantasyChart } from '../components/FantasyChart'
-import { ChevronLeftIcon } from '../components/icons'
 import { Headshot, TeamLogo } from '../components/TeamLogo'
 import { Card, EmptyState, ErrorState, InjuryBadge, SegmentedControl, SectionTitle, Skeleton } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
@@ -24,7 +23,6 @@ function StatTile({ label, value, hint }: { label: string; value: string; hint?:
 
 export default function FantasyPlayerPage() {
   const { playerId = '' } = useParams()
-  const navigate = useNavigate()
   const { scoring } = useSettings()
   const state = useSleeperState()
   const player = useSleeperPlayer(playerId)
@@ -35,7 +33,6 @@ export default function FantasyPlayerPage() {
 
   const team = sleeperTeam(p?.team)
   const isDef = p?.position === 'DEF'
-  const back = () => (window.history.length > 1 ? navigate(-1) : navigate('/fantasy'))
 
   if (player.error && !player.data) return <ErrorState error={player.error} onRetry={() => void player.refetch()} />
   if (!player.isPending && !p) return <EmptyState title="Spieler nicht gefunden" />
@@ -50,14 +47,6 @@ export default function FantasyPlayerPage() {
 
   return (
     <div className="space-y-5">
-      <button
-        type="button"
-        onClick={back}
-        className="-ml-2 inline-flex items-center gap-1 rounded-full px-2 py-1.5 text-sm text-ink-2 hover:bg-surface-3 hover:text-ink"
-      >
-        <ChevronLeftIcon size={18} /> Zurück
-      </button>
-
       {player.isPending || !p ? (
         <Skeleton className="h-36 rounded-2xl" />
       ) : (
@@ -66,7 +55,9 @@ export default function FantasyPlayerPage() {
           <div className="flex items-center gap-4 p-5">
             {isDef && team ? <TeamLogo team={team} size={80} /> : <Headshot src={sleeperHeadshot(playerId)} name={p.name} size={80} espn={false} />}
             <div className="min-w-0 flex-1">
-              <h1 className="truncate text-2xl font-bold tracking-tight">{p.name}</h1>
+              <h1 data-large-title className="truncate text-2xl font-bold tracking-tight">
+                {p.name}
+              </h1>
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-2">
                 <span className="font-semibold text-ink">{p.position}</span>
                 {team && (

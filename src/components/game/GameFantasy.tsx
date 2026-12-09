@@ -46,7 +46,7 @@ export function GameFantasy({ game }: { game: Game }) {
           const team = teamByAbbr(r.team)
           return (
             <li key={r.playerId}>
-              <Link to={`/fantasy/${r.playerId}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-surface-2">
+              <Link to={`/fantasy/${r.playerId}`} className="tap-row flex items-center gap-3 px-4 py-2.5 hover:bg-surface-2">
                 <span className="w-5 text-right text-xs text-ink-3 tabular">{i + 1}</span>
                 {r.position === 'DEF' && team ? (
                   <TeamLogo team={team} size={36} />

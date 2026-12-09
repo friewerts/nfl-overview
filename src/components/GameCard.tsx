@@ -85,7 +85,7 @@ export function GameCard({ game, favoriteTeamId }: { game: Game; favoriteTeamId?
     <Link
       to={`/game/${game.id}`}
       className={clsx(
-        'card group block overflow-hidden transition-colors hover:border-line-strong',
+        'card tap group block overflow-hidden hover:border-line-strong',
         favoriteInGame && 'ring-1 ring-accent/40',
       )}
       aria-label={`${game.away.team.displayName} at ${game.home.team.displayName}, ${status.primary}`}

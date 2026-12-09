@@ -151,7 +151,7 @@ function SeedRow({ entry, favoriteTeamId, note }: { entry: StandingsEntry; favor
     <Link
       to={teamPath(entry.team)}
       className={clsx(
-        'flex items-center gap-2.5 rounded-xl px-2.5 py-2 hover:bg-surface-2',
+        'tap-row flex items-center gap-2.5 rounded-xl px-2.5 py-2 hover:bg-surface-2',
         entry.team.id === favoriteTeamId && 'bg-accent-soft',
       )}
     >

@@ -1,5 +1,6 @@
 import { createBrowserRouter } from 'react-router'
 import { Layout } from './components/Layout'
+import { installNativeNavigation } from './lib/navigation'
 import { RouteError } from './pages/RouteError'
 
 /**
@@ -29,3 +30,6 @@ export const router = createBrowserRouter([
     ],
   },
 ])
+
+// Seitenübergänge, Tab-Stapel und Zurück-Logik wie in einer nativen App
+installNativeNavigation(router)

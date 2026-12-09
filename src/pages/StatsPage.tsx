@@ -46,7 +46,7 @@ function LeaderCard({ category, favoriteTeamId }: { category: LeaderCategory; fa
   return (
     <section className="card flex flex-col p-4" aria-label={category.label}>
       <h2 className="text-sm font-semibold text-ink-2">{category.label}</h2>
-      <Link to={`/players/${first.athleteId}`} className="mt-3 flex items-center gap-3 rounded-xl hover:opacity-90">
+      <Link to={`/players/${first.athleteId}`} className="tap mt-3 flex items-center gap-3 rounded-xl hover:opacity-90">
         <div className="relative">
           <Headshot src={first.headshot} name={first.name} size={56} />
           {firstTeam && <TeamLogo team={firstTeam} size={22} className="absolute -right-1 -bottom-1 rounded-full bg-surface p-0.5" />}
@@ -66,7 +66,7 @@ function LeaderCard({ category, favoriteTeamId }: { category: LeaderCategory; fa
             <li key={l.athleteId}>
               <Link
                 to={`/players/${l.athleteId}`}
-                className={clsx('flex items-center gap-2.5 rounded-lg px-1 py-1.5 text-sm hover:bg-surface-2', team?.id === favoriteTeamId && 'bg-accent-soft')}
+                className={clsx('tap-row flex items-center gap-2.5 rounded-lg px-1 py-1.5 text-sm hover:bg-surface-2', team?.id === favoriteTeamId && 'bg-accent-soft')}
               >
                 <span className="w-4 text-right text-xs text-ink-3 tabular">{i + 2}</span>
                 {team && <TeamLogo team={team} size={18} />}
@@ -81,7 +81,7 @@ function LeaderCard({ category, favoriteTeamId }: { category: LeaderCategory; fa
         <button
           type="button"
           onClick={() => setExpanded((e) => !e)}
-          className="mt-2 inline-flex items-center gap-1 self-start rounded-full px-2 py-1 text-xs font-medium text-accent-ink hover:bg-accent-soft"
+          className="tap-dim mt-2 inline-flex items-center gap-1 self-start rounded-full px-2 py-1 text-xs font-medium text-accent-ink hover:bg-accent-soft"
           aria-expanded={expanded}
         >
           {expanded ? 'Weniger' : `Top ${category.leaders.length} zeigen`}
@@ -211,7 +211,7 @@ function TeamStatsView({ seasonType }: { seasonType: number }) {
                       type="button"
                       onClick={() => setSortKey(c.key)}
                       title={c.title}
-                      className={clsx('rounded-md px-1.5 py-1 whitespace-nowrap', c.key === sortCol.key ? 'bg-accent-soft font-semibold text-accent-ink' : 'hover:text-ink')}
+                      className={clsx('tap-dim rounded-md px-1.5 py-1 whitespace-nowrap', c.key === sortCol.key ? 'bg-accent-soft font-semibold text-accent-ink' : 'hover:text-ink')}
                     >
                       {c.label}
                     </button>
@@ -272,7 +272,7 @@ export default function StatsPage() {
         actions={
           <Link
             to="/fantasy"
-            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-2 hover:text-ink"
+            className="tap inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink-2 hover:text-ink"
           >
             <SparklesIcon size={14} /> Fantasy
           </Link>

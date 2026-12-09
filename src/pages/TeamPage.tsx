@@ -7,7 +7,7 @@ import type { TeamStatKey } from '../api/normalize'
 import { SearchIcon, StarIcon } from '../components/icons'
 import { NewsList } from '../components/NewsList'
 import { Headshot, TeamLogo } from '../components/TeamLogo'
-import { EmptyState, ErrorState, InjuryBadge, Skeleton, SkeletonList, Tabs } from '../components/ui'
+import { EmptyState, ErrorState, InjuryBadge, Skeleton, SkeletonList, TabPanel, Tabs } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { formatShortDay, formatTime, metricHeight, metricWeight } from '../lib/format'
 import { groupRosterByPosition, positionGroupKey } from '../lib/roster'
@@ -24,7 +24,7 @@ type Tab = 'schedule' | 'roster' | 'stats' | 'news'
 function ScheduleRow({ game }: { game: ScheduleGame }) {
   const resultColor = game.result === 'W' ? 'text-good' : game.result === 'L' ? 'text-critical' : 'text-ink-2'
   return (
-    <Link to={`/game/${game.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-2">
+    <Link to={`/game/${game.id}`} className="tap-row flex items-center gap-3 px-4 py-3 hover:bg-surface-2">
       <div className="w-14 shrink-0 text-xs text-ink-3">
         <div className="font-semibold text-ink-2">{game.seasonType === 3 ? (game.weekLabel ?? 'Playoffs') : `W${game.week ?? ''}`}</div>
         <div>{formatShortDay(game.date)}</div>
@@ -148,7 +148,7 @@ function RosterTab({ team }: { team: TeamMeta }) {
           <ul className="divide-y divide-line">
             {g.players.map((p) => (
               <li key={p.id}>
-                <Link to={`/players/${p.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-surface-2">
+                <Link to={`/players/${p.id}`} className="tap-row flex items-center gap-3 px-4 py-2.5 hover:bg-surface-2">
                   <span className="w-7 shrink-0 text-right text-sm font-semibold text-ink-3 tabular">{p.jersey ?? '–'}</span>
                   <Headshot src={p.headshot} name={p.name} size={36} />
                   <div className="min-w-0 flex-1">
@@ -312,7 +312,9 @@ export default function TeamPage() {
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-sm text-white/75">{team.location}</div>
-            <h1 className="truncate text-2xl font-bold tracking-tight sm:text-4xl">{team.name}</h1>
+            <h1 data-large-title className="truncate text-2xl font-bold tracking-tight sm:text-4xl">
+              {team.name}
+            </h1>
             <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-sm text-white/85">
               {entry && <span className="font-semibold tabular">{entry.record}</span>}
               {entry && (
@@ -328,7 +330,7 @@ export default function TeamPage() {
             type="button"
             onClick={() => updateSettings({ favoriteTeamId: isFavorite ? null : team.id })}
             aria-pressed={isFavorite}
-            className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm hover:bg-white/25"
+            className="tap inline-flex shrink-0 items-center gap-1.5 self-start rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm hover:bg-white/25"
           >
             <StarIcon size={15} filled={isFavorite} />
             <span className="hidden sm:inline">{isFavorite ? 'Lieblingsteam' : 'Als Lieblingsteam'}</span>
@@ -337,7 +339,7 @@ export default function TeamPage() {
       </section>
 
       {nextGame && (
-        <Link to={`/game/${nextGame.id}`} className="card flex items-center gap-3 p-4 hover:border-line-strong">
+        <Link to={`/game/${nextGame.id}`} className="card tap flex items-center gap-3 p-4 hover:border-line-strong">
           <div className="shrink-0 text-xs font-semibold tracking-wide text-ink-3 uppercase">{nextGame.state === 'in' ? 'Live' : 'Nächstes'}</div>
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <span className="text-sm text-ink-3">{nextGame.isHome ? 'vs' : '@'}</span>
@@ -365,12 +367,12 @@ export default function TeamPage() {
           { value: 'news', label: 'News' },
         ]}
       />
-      <div role="tabpanel">
+      <TabPanel tabKey={tab}>
         {tab === 'schedule' && <ScheduleTab team={team} />}
         {tab === 'roster' && <RosterTab team={team} />}
         {tab === 'stats' && <StatsTab team={team} />}
         {tab === 'news' && <NewsTab team={team} />}
-      </div>
+      </TabPanel>
     </div>
   )
 }

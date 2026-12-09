@@ -20,7 +20,7 @@ export function RefreshButton({
     <button
       type="button"
       onClick={onRefresh}
-      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink-2 transition-colors hover:text-ink"
+      className="tap inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-ink-2 hover:text-ink"
       title="Jetzt aktualisieren"
     >
       <RefreshIcon size={14} className={clsx(fetching && 'animate-spin')} />

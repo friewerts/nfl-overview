@@ -121,7 +121,7 @@ function TrendingList({ type }: { type: 'add' | 'drop' }) {
           const name = isDef ? (team?.displayName ?? e.playerId) : (p?.name ?? '…')
           return (
             <li key={e.playerId}>
-              <Link to={`/fantasy/${e.playerId}`} className="flex items-center gap-2.5 rounded-lg px-1 py-1.5 hover:bg-surface-2">
+              <Link to={`/fantasy/${e.playerId}`} className="tap-row flex items-center gap-2.5 rounded-lg px-1 py-1.5 hover:bg-surface-2">
                 <span className="w-4 text-right text-xs text-ink-3 tabular">{i + 1}</span>
                 {isDef && team ? <TeamLogo team={team} size={28} /> : <Headshot src={sleeperHeadshot(e.playerId)} name={name} size={28} espn={false} />}
                 <div className="min-w-0 flex-1">
@@ -179,7 +179,7 @@ function RankingTable({
         type="button"
         onClick={() => setSortKey(key)}
         title={title}
-        className={clsx('rounded-md px-1.5 py-1 whitespace-nowrap', sortKey === key ? 'bg-accent-soft font-semibold text-accent-ink' : 'hover:text-ink')}
+        className={clsx('tap-dim rounded-md px-1.5 py-1 whitespace-nowrap', sortKey === key ? 'bg-accent-soft font-semibold text-accent-ink' : 'hover:text-ink')}
       >
         {label}
       </button>
@@ -247,7 +247,7 @@ function RankingTable({
       </div>
       {sorted.length > limit && (
         <div className="border-t border-line p-2 text-center">
-          <button type="button" onClick={() => setLimit((l) => l + PAGE)} className="rounded-full px-4 py-1.5 text-sm font-medium text-accent-ink hover:bg-accent-soft">
+          <button type="button" onClick={() => setLimit((l) => l + PAGE)} className="tap-dim rounded-full px-4 py-1.5 text-sm font-medium text-accent-ink hover:bg-accent-soft">
             Weitere {Math.min(PAGE, sorted.length - limit)} anzeigen
           </button>
         </div>

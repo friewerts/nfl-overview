@@ -44,7 +44,7 @@ export function WeekSelector({
         onClick={() => prev && onSelect(prev)}
         disabled={!prev}
         aria-label="Vorherige Woche"
-        className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-surface-3 disabled:opacity-30 sm:inline-flex"
+        className="tap-dim hidden h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-surface-3 disabled:opacity-30 sm:inline-flex"
       >
         <ChevronLeftIcon />
       </button>
@@ -70,7 +70,7 @@ export function WeekSelector({
                 onClick={() => onSelect(w)}
                 title={`${SECTION_LABELS[w.seasonType]} · ${w.label}`}
                 className={clsx(
-                  'relative flex h-12 min-w-[3.5rem] snap-center flex-col items-center justify-center rounded-xl border px-2 transition-colors',
+                  'tap relative flex h-12 min-w-[3.5rem] snap-center flex-col items-center justify-center rounded-xl border px-2',
                   active
                     ? 'border-transparent bg-accent text-white shadow-sm'
                     : 'border-line bg-surface text-ink hover:border-line-strong',
@@ -93,7 +93,7 @@ export function WeekSelector({
         onClick={() => next && onSelect(next)}
         disabled={!next}
         aria-label="Nächste Woche"
-        className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-surface-3 disabled:opacity-30 sm:inline-flex"
+        className="tap-dim hidden h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-2 hover:bg-surface-3 disabled:opacity-30 sm:inline-flex"
       >
         <ChevronRightIcon />
       </button>

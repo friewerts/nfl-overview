@@ -77,7 +77,7 @@ const LEADER_TITLES: Record<string, string> = {
 
 function LeaderRow({ leader }: { leader: GameLeader }) {
   return (
-    <Link to={`/players/${leader.athleteId}`} className="flex items-center gap-3 rounded-xl p-2 hover:bg-surface-2">
+    <Link to={`/players/${leader.athleteId}`} className="tap-row flex items-center gap-3 rounded-xl p-2 hover:bg-surface-2">
       <Headshot src={leader.headshot} name={leader.name} size={40} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-semibold">

@@ -54,7 +54,7 @@ export function NewsList({ articles, compact }: { articles: NewsArticle[]; compa
         return (
           <li key={a.id} className={compact ? '' : 'card flex flex-col overflow-hidden'}>
             {a.url ? (
-              <a href={a.url} target="_blank" rel="noopener noreferrer" className="flex h-full flex-col hover:bg-surface-2">
+              <a href={a.url} target="_blank" rel="noopener noreferrer" className="tap-row flex h-full flex-col hover:bg-surface-2">
                 {content}
               </a>
             ) : (

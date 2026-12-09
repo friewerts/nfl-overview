@@ -5,8 +5,9 @@ import { DownloadIcon } from '../components/icons'
 import { TeamLogo } from '../components/TeamLogo'
 import { Card, PageHeader, SegmentedControl, SectionTitle } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
-import { isIOS, isStandalone, useInstallPrompt } from '../hooks/useInstallPrompt'
+import { useInstallPrompt } from '../hooks/useInstallPrompt'
 import { SCORING_LABELS } from '../lib/fantasy'
+import { isIOS, isStandalone } from '../lib/platform'
 import { updateSettings, useSettings, type ThemePreference } from '../lib/settings'
 import { CONFERENCES, DIVISIONS, teamById, teamsInDivision } from '../lib/teams'
 import type { ScoringFormat } from '../api/sleeper'
@@ -116,7 +117,7 @@ export default function SettingsPage() {
               <button
                 type="button"
                 onClick={() => void install()}
-                className="inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+                className="tap inline-flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90"
               >
                 <DownloadIcon size={16} /> Installieren
               </button>
@@ -130,7 +131,7 @@ export default function SettingsPage() {
             <button
               type="button"
               onClick={() => void clearCache()}
-              className="rounded-full border border-line px-4 py-2 text-sm font-medium hover:bg-surface-2"
+              className="tap rounded-full border border-line px-4 py-2 text-sm font-medium hover:bg-surface-2"
             >
               {cleared ? 'Geleert ✓' : 'Leeren'}
             </button>
