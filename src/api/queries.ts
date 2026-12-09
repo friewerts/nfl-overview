@@ -14,6 +14,7 @@ import {
   normalizeSummary,
   normalizeTeamStats,
 } from './normalize'
+import { fetchAdvancedStats } from './nflverse'
 import { fetchPlayerGameLog, fetchPlayerProfile } from './player'
 import {
   fetchFantasyGameLog,
@@ -105,6 +106,15 @@ export function useTeamStats(seasonType = 2) {
   return useQuery({
     queryKey: ['teamStats', seasonType],
     queryFn: async ({ signal }) => normalizeTeamStats(await getJson(endpoints.teamStats(seasonType), signal)),
+    staleTime: 30 * MINUTE,
+  })
+}
+
+/** EPA, Success Rate & Co. – vorberechnet aus nflverse-Daten, ändert sich höchstens täglich */
+export function useAdvancedStats() {
+  return useQuery({
+    queryKey: ['advancedStats'],
+    queryFn: ({ signal }) => fetchAdvancedStats(signal),
     staleTime: 30 * MINUTE,
   })
 }

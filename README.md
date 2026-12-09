@@ -14,12 +14,14 @@ Läuft als statische Seite auf GitHub Pages unter **[nfl.fredie.io](https://nfl.
   Fantasy-Top-Performer, vor dem Spiel Quote, Wetter und Verletzungsliste.
 - **Tabelle** – Divisionen, Conference-Ranking mit Playoff-Linie und Playoff-Bild
   („Wären die Playoffs heute“) inkl. Clinch-Markierungen.
-- **Statistiken** – Spieler-Leader in 16 Kategorien und sortierbare Team-Rankings (Offense/Defense).
+- **Statistiken** – Spieler-Leader in 16 Kategorien und sortierbare Team-Rankings (Offense/Defense),
+  wahlweise mit Basiswerten oder Advanced Stats: EPA pro Play, Success Rate (gesamt, Pass, Lauf),
+  Explosive Plays, CPOE, Red-Zone-TD-Quote, Sack-Quote und Pass Rate over Expected – mit Glossar.
 - **Fantasy** (via Sleeper, erreichbar über Statistiken) – Rankings je Position (QB/RB/WR/TE/K/DEF) für Saison oder einzelne Woche,
   PPR/Half-PPR/Standard, Snap-Anteile, Targets, Waiver-Trends der letzten 24 h und
   Spielerseiten mit Punkte-Verlauf pro Woche, Verletzungsstatus und Depth Chart.
 - **Teams** – alle 32 Teams mit Spielplan/Ergebnissen, Kader (mit Verletzungsstatus), Team-Statistiken
-  mit Liga-Rang und Team-News.
+  mit Liga-Rang (inkl. Effizienz von Offense und Defense) und Team-News.
 - **Spieler** – Profil, Saisonwerte mit NFL-Rang, Gamelog und (falls zuordenbar) Fantasy-Bilanz.
 - **News** – aktuelle Meldungen von ESPN.
 - **Lieblingsteam** – wird überall hervorgehoben und erscheint auf der Startseite oben.
@@ -35,21 +37,39 @@ Läuft als statische Seite auf GitHub Pages unter **[nfl.fredie.io](https://nfl.
 
 ## Datenquellen
 
-Kein eigenes Backend – der Browser fragt öffentliche Schnittstellen direkt ab:
+Kein eigenes Backend – der Browser fragt öffentliche Schnittstellen direkt ab, nur die Advanced Stats
+entstehen beim Deployment:
 
 | Daten | Quelle |
 | --- | --- |
 | Spiele, Live-Daten, Tabellen, Statistiken, Kader, Spieler, News | ESPN (`site.api.espn.com`, `site.web.api.espn.com`) |
 | Fantasy-Punkte, Rankings, Spieler-Gamelogs, Waiver-Trends | Sleeper (`api.sleeper.app`) |
 | Team-Stammdaten (Namen, Farben, Logos, Divisionen) | einmalig von ESPN, eingebettet in `src/data/teams.json` |
+| Advanced Stats (EPA, Success Rate & Co.) | Play-by-Play-Daten von [nflverse](https://github.com/nflverse/nflverse-data) (EPA-Modell von nflfastR, Lizenz CC BY 4.0), beim Deployment zu `/data/advanced-stats.json` verdichtet |
 
-Beide APIs sind **inoffiziell** und nicht dokumentiert bzw. nur teilweise dokumentiert. Sie können sich
+Die APIs von ESPN und Sleeper sind **inoffiziell** und nicht bzw. nur teilweise dokumentiert. Sie können sich
 ohne Ankündigung ändern. Zwei Eigenheiten, auf die der Code Rücksicht nimmt:
 
 - ESPN beantwortet CORS-Preflights (`OPTIONS`) mit 403. Requests sind deshalb bewusst „simple“
   (GET ohne eigene Header). Der Endpunkt `/teams` liefert gar keine CORS-Header – daher die
   eingebetteten Team-Stammdaten (`npm run update:teams` aktualisiert sie).
 - Sleeper nutzt für Washington `WAS`, ESPN `WSH` – wird an der Grenze übersetzt.
+  nflverse ebenso, dazu `LA` statt `LAR` für die Rams.
+
+### Advanced Stats
+
+Die Play-by-Play-Daten von nflverse sind zu groß für den Browser (bis zu 20 MB pro Saison, gepackt) und
+haben keine CORS-Header. `scripts/update-advanced-stats.mjs` lädt sie deshalb beim Deployment, wertet sie
+im Stream aus und schreibt die Kennzahlen aller Teams (rund 15 KB) nach `public/data/advanced-stats.json`
+(Regular Season und Playoffs getrennt, Offense und Defense). Die Definitionen folgen den üblichen
+nflfastR-Konventionen: Dropbacks (inkl. Sacks und Scrambles) und Läufe, ohne Kneels, Spikes und
+Two-Point-Versuche; Success = EPA > 0.
+
+In der Saison (September bis Februar) baut der Workflow die Seite zusätzlich täglich um 11:17 UTC neu –
+nflverse aktualisiert die Daten gegen 9–10 Uhr UTC. Klappt der Download nicht, übernimmt das Skript die
+zuletzt veröffentlichte Datei und meldet eine Warnung, der Deploy läuft trotzdem durch. Vor dem ersten
+Spiel einer Saison gibt es noch keine Datei bei nflverse; dann bleibt die Vorsaison stehen und die App
+zeigt einen Hinweis statt Werten der falschen Saison.
 
 Alle Antworten werden direkt in schlanke App-Modelle normalisiert (`src/api/normalize.ts`,
 `src/api/sleeper.ts`, `src/api/player.ts`) und in IndexedDB zwischengespeichert. Die App startet
@@ -67,6 +87,7 @@ npm run preview      # Produktions-Build lokal ansehen
 npm run lint         # ESLint
 npm test             # Vitest – Normalisierung gegen echte API-Antworten (src/api/__fixtures__)
 npm run update:teams # Team-Stammdaten von ESPN neu laden
+npm run update:advanced # Advanced Stats aus nflverse-Daten berechnen (für den Dev-Server; `-- --season 2025` für eine andere Saison)
 npm run generate:icons # App-Icons aus dem SVG-Motiv neu erzeugen
 ```
 
@@ -80,7 +101,7 @@ src/
   lib/          Formatierung (deutsch), Einstellungen, Team-Stammdaten, Navigation
                 (Tab-Stapel, Seitenübergänge), Plattform-Erkennung, Hilfsfunktionen
   data/         eingebettete Team-Stammdaten
-scripts/        Build-Hilfen (404.html, Team-Daten, Icons)
+scripts/        Build-Hilfen (404.html, Team-Daten, Advanced Stats, Icons)
 ```
 
 Stack: Vite, React 19, TypeScript, React Router, TanStack Query (mit IndexedDB-Persistenz),
@@ -89,7 +110,10 @@ Tailwind CSS 4, vite-plugin-pwa (Workbox).
 ## Deployment auf GitHub Pages (nfl.fredie.io)
 
 Der Workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) baut und testet jeden
-Push und jeden Pull Request; Pushes auf `main` werden auf GitHub Pages veröffentlicht.
+Push und jeden Pull Request; Pushes auf `main` werden auf GitHub Pages veröffentlicht. In der Saison
+läuft er außerdem täglich, um die Advanced Stats zu aktualisieren (siehe oben). Für öffentliche
+Repositories kosten die Läufe keine Actions-Minuten. GitHub deaktiviert zeitgesteuerte Workflows nach
+60 Tagen ohne Aktivität im Repository – dann unter *Actions → Build & Deploy* wieder aktivieren.
 
 Einmalige Einrichtung:
 
@@ -115,5 +139,5 @@ Besuch übernimmt der Service Worker die Navigation.
 
 ## Hinweise
 
-Kein offizielles Angebot der NFL, von ESPN oder Sleeper. Team-Namen und Logos sind Marken ihrer
+Kein offizielles Angebot der NFL, von ESPN, Sleeper oder nflverse. Team-Namen und Logos sind Marken ihrer
 jeweiligen Inhaber; die Logos werden direkt vom ESPN-CDN geladen. Das App-Icon ist ein eigenes Motiv.

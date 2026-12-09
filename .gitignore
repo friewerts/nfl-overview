@@ -6,6 +6,9 @@ dist/
 dev-dist/
 *.tsbuildinfo
 
+# Erzeugt beim Deploy (npm run update:advanced)
+/public/data/
+
 # Logs
 npm-debug.log*
 yarn-debug.log*

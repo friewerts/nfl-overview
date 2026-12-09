@@ -147,10 +147,11 @@ export default function SettingsPage() {
           </p>
           <p>
             Daten von den öffentlichen (inoffiziellen) Schnittstellen von <b>ESPN</b> (Spiele, Tabellen, Statistiken, Kader, News)
-            und <b>Sleeper</b> (Fantasy-Punkte, Rankings, Trends). Alle Zeiten in deiner lokalen Zeitzone.
+            und <b>Sleeper</b> (Fantasy-Punkte, Rankings, Trends). EPA, Success Rate &amp; Co. entstehen täglich aus den Play-by-Play-Daten
+            von <b>nflverse</b> (CC BY 4.0). Alle Zeiten in deiner lokalen Zeitzone.
           </p>
           <p className="text-xs text-ink-3">
-            Kein offizielles Angebot der NFL, von ESPN oder Sleeper. Team-Namen und Logos sind Marken ihrer jeweiligen Inhaber.
+            Kein offizielles Angebot der NFL, von ESPN, Sleeper oder nflverse. Team-Namen und Logos sind Marken ihrer jeweiligen Inhaber.
           </p>
         </Card>
       </section>

@@ -129,6 +129,16 @@ export function formatSigned(value: number): string {
   return '0'
 }
 
+/** +0,12 / −0,05 / 0,00 – feste Nachkommastellen, typografisches Minus */
+export function formatSignedDecimal(value: number, digits = 2): string {
+  const factor = 10 ** digits
+  const rounded = Math.round(value * factor) / factor
+  const text = Math.abs(rounded).toLocaleString(LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  if (rounded > 0) return `+${text}`
+  if (rounded < 0) return `−${text}`
+  return text
+}
+
 export function formatPercent(value: number, digits = 0): string {
   return `${value.toLocaleString(LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: digits })} %`
 }

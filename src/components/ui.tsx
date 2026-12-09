@@ -1,5 +1,6 @@
 import clsx from 'clsx'
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import type { Direction } from '../lib/ranking'
 import { RefreshIcon } from './icons'
 
 /**
@@ -379,6 +380,25 @@ export function InjuryBadge({ status, className }: { status?: string; className?
     >
       {style.label}
       <span className="sr-only"> – {style.title}</span>
+    </span>
+  )
+}
+
+/**
+ * Platz eines Teams unter allen Teams: grün = die besten 8, rot = die schlechtesten 8.
+ * Kennzahlen ohne Wertung (`direction` null, z. B. Pass-Tendenz) bleiben neutral.
+ */
+export function RankBadge({ rank, total, direction = true }: { rank: number; total: number; direction?: Direction }) {
+  const tone = direction === null ? undefined : rank <= 8 ? 'good' : rank > total - 8 ? 'bad' : undefined
+  return (
+    <span
+      className={clsx(
+        'w-12 shrink-0 rounded-full py-0.5 text-center text-xs font-semibold tabular',
+        tone === 'good' ? 'bg-good-soft text-good' : tone === 'bad' ? 'bg-critical-soft text-critical' : 'bg-surface-3 text-ink-2',
+      )}
+      title={direction === null ? `${rank}. höchster Wert von ${total}` : `Platz ${rank} von ${total}`}
+    >
+      {rank}.
     </span>
   )
 }

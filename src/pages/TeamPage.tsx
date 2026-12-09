@@ -1,16 +1,19 @@
 import clsx from 'clsx'
 import { useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { useNews, useStandings, useTeamRoster, useTeamSchedule, useTeamStats } from '../api/queries'
-import type { RosterPlayer, ScheduleGame, TeamStatLine } from '../api/types'
+import { useAdvancedStats, useNews, useStandings, useTeamRoster, useTeamSchedule, useTeamStats } from '../api/queries'
+import type { AdvancedSeasonStats, RosterPlayer, ScheduleGame, TeamStatLine } from '../api/types'
 import type { TeamStatKey } from '../api/normalize'
+import { AdvancedGlossary, AdvancedStatsSource } from '../components/AdvancedStatsInfo'
 import { SearchIcon, StarIcon } from '../components/icons'
 import { NewsList } from '../components/NewsList'
 import { Headshot, TeamLogo } from '../components/TeamLogo'
-import { EmptyState, ErrorState, InjuryBadge, Skeleton, SkeletonList, TabPanel, Tabs } from '../components/ui'
+import { EmptyState, ErrorState, InjuryBadge, RankBadge, Skeleton, SkeletonList, TabPanel, Tabs } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useHistoryState } from '../hooks/useHistoryState'
-import { formatShortDay, formatTime, metricHeight, metricWeight } from '../lib/format'
+import { advancedRank, advancedSeason, directionFor, formatAdvanced, metricsFor, type AdvancedSide } from '../lib/advancedStats'
+import { formatShortDay, formatTime, localizeNumber, metricHeight, metricWeight } from '../lib/format'
+import { rankAmong, type Direction } from '../lib/ranking'
 import { groupRosterByPosition, positionGroupKey } from '../lib/roster'
 import { updateSettings, useSettings } from '../lib/settings'
 import { teamByAbbr, type TeamMeta } from '../lib/teams'
@@ -222,54 +225,91 @@ const TEAM_STAT_GROUPS: { title: string; stats: TeamStatDef[] }[] = [
 function rankOf(all: TeamStatLine[], teamId: string, def: TeamStatDef): number | undefined {
   const value = (line: TeamStatLine) => (def.side === 'own' ? line.own : line.opp)[def.stat]?.value
   const mine = all.find((l) => l.teamId === teamId)
-  const v = mine && value(mine)
-  if (v === undefined) return undefined
-  const better = all.filter((l) => {
-    const other = value(l)
-    return other !== undefined && (def.higherIsBetter ? other > v : other < v)
-  }).length
-  return better + 1
+  return rankAmong(all.map(value), mine && value(mine), def.higherIsBetter)
+}
+
+function StatRow({ label, value, rank, total, direction, hint }: { label: string; value: string; rank?: number; total: number; direction?: Direction; hint?: string }) {
+  return (
+    <div className="flex items-center gap-3 py-2 text-sm">
+      <dt className="flex-1 text-ink-2" title={hint}>
+        {label}
+      </dt>
+      <dd className="font-semibold tabular">{value}</dd>
+      {rank !== undefined ? <RankBadge rank={rank} total={total} direction={direction} /> : <span className="w-12 shrink-0" aria-hidden="true" />}
+    </div>
+  )
+}
+
+function EfficiencyCard({ title, side, teamId, stats }: { title: string; side: AdvancedSide; teamId: string; stats: AdvancedSeasonStats }) {
+  const mine = stats.teams.find((t) => t.teamId === teamId)
+  if (!mine) return null
+  return (
+    <section className="card p-4">
+      <h3 className="mb-2 text-sm font-semibold">{title}</h3>
+      <dl className="divide-y divide-line">
+        {metricsFor(side).map((m) => (
+          <StatRow
+            key={m.key}
+            label={m.label}
+            hint={m.description}
+            value={formatAdvanced(m, mine[side][m.key])}
+            rank={advancedRank(stats.teams, teamId, m, side)}
+            total={stats.teams.length}
+            direction={directionFor(m, side)}
+          />
+        ))}
+      </dl>
+    </section>
+  )
 }
 
 function StatsTab({ team }: { team: TeamMeta }) {
   const { data, error, isPending, refetch } = useTeamStats(2)
+  // Ergänzung – fehlt sie (Fehler, andere Saison), bleibt es bei den ESPN-Werten
+  const advanced = useAdvancedStats()
   if (error && !data) return <ErrorState error={error} onRetry={() => void refetch()} />
-  if (isPending) return <Skeleton className="h-96 rounded-2xl" />
+  if (isPending || advanced.isPending) return <Skeleton className="h-96 rounded-2xl" />
   const line = data?.teams.find((t) => t.teamId === team.id)
   if (!data || !line) return <EmptyState title="Keine Statistiken verfügbar" />
+  const advancedRegular = advancedSeason(advanced.data, 2, data.season)
+  const efficiency = advancedRegular?.teams.some((t) => t.teamId === team.id) ? advancedRegular : undefined
   return (
     <div className="grid gap-4 md:grid-cols-2">
+      {efficiency && (
+        <>
+          <EfficiencyCard title="Offense · Effizienz" side="off" teamId={team.id} stats={efficiency} />
+          <EfficiencyCard title="Defense · Effizienz" side="def" teamId={team.id} stats={efficiency} />
+        </>
+      )}
       {TEAM_STAT_GROUPS.map((group) => (
         <section key={group.title} className="card p-4">
           <h3 className="mb-2 text-sm font-semibold">{group.title}</h3>
           <dl className="divide-y divide-line">
             {group.stats.map((def) => {
               const stat = (def.side === 'own' ? line.own : line.opp)[def.stat]
-              const rank = rankOf(data.teams, team.id, def)
               return (
-                <div key={def.label} className="flex items-center gap-3 py-2 text-sm">
-                  <dt className="flex-1 text-ink-2">{def.label}</dt>
-                  <dd className="font-semibold tabular">{stat?.display ?? '–'}</dd>
-                  {rank !== undefined && (
-                    <span
-                      className={clsx(
-                        'w-12 rounded-full py-0.5 text-center text-xs font-semibold tabular',
-                        rank <= 8 ? 'bg-good-soft text-good' : rank >= 25 ? 'bg-critical-soft text-critical' : 'bg-surface-3 text-ink-2',
-                      )}
-                      title={`Platz ${rank} von ${data.teams.length}`}
-                    >
-                      {rank}.
-                    </span>
-                  )}
-                </div>
+                <StatRow
+                  key={def.label}
+                  label={def.label}
+                  value={stat ? localizeNumber(stat.display) : '–'}
+                  rank={rankOf(data.teams, team.id, def)}
+                  total={data.teams.length}
+                  direction={def.higherIsBetter}
+                />
               )
             })}
           </dl>
         </section>
       ))}
-      <p className="px-1 text-xs text-ink-3 md:col-span-2">
-        Ränge: Platz unter allen 32 Teams (grün = Top 8, rot = Bottom 8) · Regular Season · {line.gamesPlayed} Spiele
-      </p>
+      <div className="space-y-1 px-1 text-xs text-ink-3 md:col-span-2">
+        <p>Ränge: Platz unter allen 32 Teams (grün = Top 8, rot = Bottom 8) · Regular Season · {line.gamesPlayed} Spiele</p>
+        {efficiency && (
+          <p>
+            Effizienz: <AdvancedStatsSource stats={efficiency} /> · Pass Rate over Expected ist eine Tendenz ohne Wertung
+          </p>
+        )}
+      </div>
+      {efficiency && <AdvancedGlossary className="md:col-span-2" />}
     </div>
   )
 }
