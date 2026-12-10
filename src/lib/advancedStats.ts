@@ -466,10 +466,16 @@ export interface GameMetricRow {
   better?: 'away' | 'home'
 }
 
+/** Schlüssel eines Spiels in den Werten pro Spiel: Saisonteil, Gast- und Heimteam, z. B. "2-6-26" */
+export function gameStatsKey(game: Game): string | undefined {
+  return game.seasonType ? `${game.seasonType}-${game.away.team.id}-${game.home.team.id}` : undefined
+}
+
 /** Die Werte eines Spiels – nur, wenn sie zur Saison des Spiels gehören */
 export function gameAdvanced(data: AdvancedGameStats | undefined, game: Game): GameAdvancedStats | undefined {
-  if (!data || game.season !== data.season || !game.seasonType) return undefined
-  return data.games[`${game.seasonType}-${game.away.team.id}-${game.home.team.id}`]
+  const key = gameStatsKey(game)
+  if (!data || game.season !== data.season || !key) return undefined
+  return data.games[key]
 }
 
 function gameValue(team: GameAdvancedTeam, key: AdvancedMetricKey, side: AdvancedSide): number | undefined {

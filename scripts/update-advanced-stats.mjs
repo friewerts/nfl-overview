@@ -2,10 +2,11 @@
 /**
  * Berechnet Advanced Stats (EPA, Success Rate & Co.) aller Teams aus den
  * Play-by-Play-Daten von nflverse und schreibt sie nach public/data/advanced-stats.json,
- * die Werte pro Spiel (für die Spielseite) nach public/data/game-stats.json.
+ * die Werte pro Spiel (für die Spielseite) nach public/data/game-stats.json und die Werte
+ * der Spieler je Spiel nach public/data/games/<Saison>/<Spiel>.json.
  * Dazu kommen – ebenfalls von nflverse, täglich aktualisiert – Tendenzen (Play Action,
  * Motion, Blitz …) aus dem FTN-Charting, Pressures aus den Advanced Stats von Pro Football
- * Reference und die Time to Throw aus den NFL Next Gen Stats.
+ * Reference, die Time to Throw aus den NFL Next Gen Stats und die Roster (Namen, ESPN-IDs).
  *
  * Läuft im Deploy-Workflow vor dem Build, in der Saison zusätzlich täglich per
  * Zeitplan: nflverse baut die Play-by-Play-Daten jeden Tag neu. Die App lädt die
@@ -14,36 +15,43 @@
  *
  * Schlägt die Berechnung fehl, wird die zuletzt veröffentlichte Datei übernommen,
  * damit ein Ausfall bei nflverse die Werte nicht von der Seite nimmt. Das Skript
- * bricht den Build nie ab – ohne Datei blendet die App die Werte aus. Die drei
+ * bricht den Build nie ab – ohne Datei blendet die App die Werte aus. Die
  * Zusatzquellen sind eine Zugabe: Fehlt eine, gibt es die übrigen Werte trotzdem.
  *
  * Aufruf: npm run update:advanced            (laufende Saison)
  *         npm run update:advanced -- --season 2025
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import {
   FORMAT_VERSION,
   GAME_FORMAT_VERSION,
+  PLAYER_FORMAT_VERSION,
   createAggregator,
   createFtnIndex,
   createNgsIndex,
+  createPassRushIndex,
   createPlayParser,
   createPressureIndex,
+  createRosterIndex,
   createTeamResolver,
   currentSeason,
 } from './lib/advanced-stats.mjs'
 
 const OUT = fileURLToPath(new URL('../public/data/advanced-stats.json', import.meta.url))
 const GAMES_OUT = fileURLToPath(new URL('../public/data/game-stats.json', import.meta.url))
+/** Spielerwerte: eine Datei pro Spiel, damit die Spielseite nur ein paar KB lädt */
+const PLAYERS_DIR = fileURLToPath(new URL('../public/data/games', import.meta.url))
 const TEAMS = fileURLToPath(new URL('../src/data/teams.json', import.meta.url))
 const CNAME = fileURLToPath(new URL('../public/CNAME', import.meta.url))
 const RELEASES = 'https://github.com/nflverse/nflverse-data/releases/download'
 const pbpUrl = (season) => `${RELEASES}/pbp/play_by_play_${season}.csv.gz`
 const ftnUrl = (season) => `${RELEASES}/ftn_charting/ftn_charting_${season}.csv`
 const pfrUrl = (season) => `${RELEASES}/pfr_advstats/advstats_week_pass_${season}.csv`
+const pfrDefUrl = (season) => `${RELEASES}/pfr_advstats/advstats_week_def_${season}.csv`
+const rosterUrl = (season) => `${RELEASES}/rosters/roster_${season}.csv`
 /** Alle Saisons in einer Datei – nflverse veröffentlicht keine Datei pro Saison */
 const NGS_URL = `${RELEASES}/nextgen_stats/ngs_passing.csv.gz`
 const DOWNLOAD_TIMEOUT = 5 * 60_000
@@ -64,7 +72,7 @@ function lastModified(res) {
 }
 
 /**
- * Lädt eine Zusatzquelle (FTN-Charting, PFR-Pressures, Next Gen Stats) in einen Index –
+ * Lädt eine Zusatzquelle (FTN-Charting, PFR, Next Gen Stats, Roster) in einen Index –
  * oder `undefined`, wenn es sie (noch) nicht gibt oder der Download auch im zweiten
  * Anlauf scheitert. `without` sagt im Log, was dann fehlt.
  */
@@ -113,11 +121,29 @@ async function buildSeason(season, resolveTeam) {
     url: NGS_URL,
     createIndex: () => createNgsIndex(resolveTeam, season),
   })
+  const passRush = await loadOptional({
+    label: `PFR-Advanced-Stats Defense ${season}`,
+    without: 'keine Pass-Rusher in den Spielerwerten',
+    url: pfrDefUrl(season),
+    createIndex: createPassRushIndex,
+  })
+  const roster = await loadOptional({
+    label: `Roster ${season}`,
+    without: 'Spieler ohne Link zur Spielerseite und mit Kurznamen',
+    url: rosterUrl(season),
+    createIndex: createRosterIndex,
+  })
   const res = await fetch(pbpUrl(season), { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT) })
   if (res.status === 404) throw new NotPublishedError(`Play-by-Play ${season} ist (noch) nicht veröffentlicht`)
   if (!res.ok || !res.body) throw new Error(`nflverse antwortete mit HTTP ${res.status}`)
 
-  const aggregator = createAggregator(resolveTeam, { ftn: ftn?.index, pfr: pfr?.index, ngs: ngs?.index })
+  const aggregator = createAggregator(resolveTeam, {
+    ftn: ftn?.index,
+    pfr: pfr?.index,
+    ngs: ngs?.index,
+    passRush: passRush?.index,
+    roster: roster?.index,
+  })
   const parser = createPlayParser((play) => aggregator.add(play))
   const text = res.body.pipeThrough(new DecompressionStream('gzip')).pipeThrough(new TextDecoderStream())
   for await (const chunk of text) parser.push(chunk)
@@ -153,7 +179,11 @@ async function buildSeason(season, resolveTeam) {
   const gameCount = Object.keys(games.games).length
   const expected = total('games')
   if (gameCount < expected) warn(`Nur ${gameCount} von ${expected} Spielen mit Werten pro Spiel – Heim-/Gastteam prüfen`)
-  return { data, games }
+  const players = aggregator.playerResult(meta)
+  if (passRush && passRush.index.size > 0 && Object.values(players).every((g) => g.away.passRush.length + g.home.passRush.length === 0)) {
+    warn(`PFR-Advanced-Stats Defense ${season} passen zu keinem Spiel – Verknüpfung über Spiel-ID und Team prüfen`)
+  }
+  return { data, games, players }
 }
 
 /** Fallback: die aktuell veröffentlichte Datei der Seite übernehmen. */
@@ -165,6 +195,27 @@ async function fetchPublished(file, version) {
   const data = await res.json()
   if (data?.version !== version) throw new Error(`unbekanntes Format (Version ${data?.version})`)
   return data
+}
+
+/** Fallback für die Spielerwerte: die veröffentlichten Dateien aller Spiele aus game-stats.json */
+async function fetchPublishedPlayers(games) {
+  const keys = Object.keys(games.games)
+  const players = {}
+  let failed = 0
+  // Ein paar Downloads gleichzeitig – es sind bis zu 285 kleine Dateien
+  const queue = [...keys]
+  const worker = async () => {
+    for (let key = queue.shift(); key; key = queue.shift()) {
+      try {
+        players[key] = await fetchPublished(`games/${games.season}/${key}.json`, PLAYER_FORMAT_VERSION)
+      } catch {
+        failed++
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: 8 }, worker))
+  if (failed > 0) warn(`${failed} von ${keys.length} Spielerdateien konnten nicht übernommen werden.`)
+  return players
 }
 
 function logSummary(data) {
@@ -194,9 +245,10 @@ const seasons = values.season ? [Number(values.season)] : [currentSeason(), curr
 
 let data
 let games
+let players
 for (const season of seasons) {
   try {
-    ;({ data, games } = await buildSeason(season, resolveTeam))
+    ;({ data, games, players } = await buildSeason(season, resolveTeam))
     break
   } catch (error) {
     if (error instanceof NotPublishedError) {
@@ -217,6 +269,7 @@ if (!data) {
   }
   try {
     games = await fetchPublished('game-stats.json', GAME_FORMAT_VERSION)
+    players = await fetchPublishedPlayers(games)
   } catch (error) {
     warn(`Keine Werte pro Spiel verfügbar – die Spielseite blendet sie aus (${error.message}).`)
   }
@@ -231,4 +284,13 @@ if (games) {
   await mkdir(dirname(GAMES_OUT), { recursive: true })
   await writeFile(GAMES_OUT, `${JSON.stringify(games)}\n`)
   console.log(`✔ Werte pro Spiel → ${GAMES_OUT}: ${Object.keys(games.games).length} Spiele`)
+}
+if (games && players) {
+  // Alte Dateien (etwa der Vorsaison) entfernen – veröffentlicht wird genau dieser Stand
+  await rm(PLAYERS_DIR, { recursive: true, force: true })
+  const dir = join(PLAYERS_DIR, String(games.season))
+  await mkdir(dir, { recursive: true })
+  const entries = Object.entries(players)
+  for (const [key, value] of entries) await writeFile(join(dir, `${key}.json`), `${JSON.stringify(value)}\n`)
+  console.log(`✔ Spielerwerte → ${dir}: ${entries.length} Spiele`)
 }

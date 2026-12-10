@@ -14,7 +14,7 @@ import {
   normalizeSummary,
   normalizeTeamStats,
 } from './normalize'
-import { fetchAdvancedStats, fetchGameAdvancedStats } from './nflverse'
+import { fetchAdvancedStats, fetchGameAdvancedStats, fetchGamePlayerStats } from './nflverse'
 import { fetchPlayerGameLog, fetchPlayerProfile } from './player'
 import {
   fetchFantasyGameLog,
@@ -126,6 +126,16 @@ export function useGameAdvancedStats(enabled = true) {
     queryFn: ({ signal }) => fetchGameAdvancedStats(signal),
     staleTime: 30 * MINUTE,
     enabled,
+  })
+}
+
+/** Spielerwerte eines Spiels (eine kleine Datei pro Spiel) – nur mit Saison und Spielschlüssel */
+export function useGamePlayerStats(season: number | undefined, key: string | undefined) {
+  return useQuery({
+    queryKey: ['gamePlayerStats', season, key],
+    queryFn: ({ signal }) => fetchGamePlayerStats(season!, key!, signal),
+    staleTime: 30 * MINUTE,
+    enabled: season !== undefined && key !== undefined,
   })
 }
 

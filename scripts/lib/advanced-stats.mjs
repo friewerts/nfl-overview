@@ -48,6 +48,18 @@
  * Spiels: je Team die Werte der Offense und die Blitz-Quote der Defense – alles andere
  * zur Defense steht schon bei der Offense des Gegners. PROE erst ab 10 neutralen Plays,
  * die Time to Throw aus der NGS-Woche des Spiels.
+ *
+ * Pro Spieler und Spiel zählen – wie im Boxscore – nur tatsächlich gelaufene Spielzüge
+ * (ohne aufgehobene Plays und 2-Point-Versuche):
+ * - Passing: Dropbacks (Pässe, Sacks, Scrambles) des Quarterbacks mit QB-EPA – anders als
+ *   bei der EPA verliert der Quarterback nichts, wenn der Receiver nach dem Catch fumbelt.
+ *   Pressure-Quote: Pressures laut PFR pro Dropback, Time to Throw aus der NGS-Woche.
+ * - Laufspiel: Läufe ohne Scrambles (die zählen als Dropbacks) und ohne Kneels; dazu die
+ *   Läufe ab 10 Yards.
+ * - Passempfang: Targets (Passversuche auf den Spieler, ohne Sacks) mit EPA, Anteil an den
+ *   Targets des Teams, Air Yards pro Target (aDOT) und Yards nach dem Catch.
+ * - Pass Rush: Pressures, Sacks, Hurries und QB-Hits je Verteidiger laut PFR.
+ * Namen und ESPN-IDs kommen aus den nflverse-Rostern (GSIS- bzw. PFR-ID → ESPN-ID).
  */
 
 /** Version des JSON-Formats – die App liest nur diese */
@@ -55,6 +67,9 @@ export const FORMAT_VERSION = 1
 
 /** Version des JSON-Formats der Werte pro Spiel */
 export const GAME_FORMAT_VERSION = 1
+
+/** Version des JSON-Formats der Spielerwerte (eine Datei pro Spiel) */
+export const PLAYER_FORMAT_VERSION = 1
 
 /** nflverse `season_type` → Saisonteil wie bei ESPN (2 = Regular Season, 3 = Playoffs) */
 const SEASON_TYPES = { REG: '2', POST: '3' }
@@ -88,6 +103,16 @@ export const COLUMNS = [
   'yardline_100',
   'fixed_drive',
   'fixed_drive_result',
+  'qb_epa',
+  'air_yards',
+  'yards_after_catch',
+  // Dropback-Spieler inkl. Scrambles; Läufer ohne Scrambles; Passempfänger
+  'passer_id',
+  'passer',
+  'rusher_id',
+  'rusher',
+  'receiver_id',
+  'receiver',
 ]
 
 /**
@@ -312,7 +337,7 @@ export function createFtnIndex() {
 /* ------------------------------------------------------------------ */
 
 /** Spalten der PFR-Advanced-Stats zum Passspiel (pro QB und Spiel), die die Auswertung liest */
-export const PFR_COLUMNS = ['game_id', 'team', 'times_pressured', 'times_sacked']
+export const PFR_COLUMNS = ['game_id', 'team', 'pfr_player_id', 'times_pressured', 'times_sacked']
 
 /** Anzahl: nur ganze Zahlen ab 0 */
 function count(value) {
@@ -322,11 +347,12 @@ function count(value) {
 
 /**
  * Liest die PFR-Advanced-Stats (pro QB und Spiel) in einen Index Spiel+Team → Pressures
- * und Sacks aller Quarterbacks des Teams. Ist ein Wert unplausibel, zählt das ganze
- * Team-Spiel nicht – lieber keine Quote als eine zu niedrige.
+ * und Sacks aller Quarterbacks des Teams, dazu je Quarterback. Ist ein Wert unplausibel,
+ * zählt das ganze Team-Spiel nicht – lieber keine Quote als eine zu niedrige.
  */
 export function createPressureIndex() {
   const teamGames = new Map()
+  const quarterbacks = new Map()
   const parser = createColumnParser(PFR_COLUMNS, 'PFR-CSV', (row) => {
     if (!row.game_id || !row.team) return
     const key = `${row.game_id}|${row.team}`
@@ -344,6 +370,7 @@ export function createPressureIndex() {
     }
     entry.pressured += pressured
     entry.sacked += sacked
+    if (row.pfr_player_id) quarterbacks.set(`${row.game_id}|${row.pfr_player_id}`, { pressured, sacked })
   })
   return {
     push: (chunk) => parser.push(chunk),
@@ -353,6 +380,10 @@ export function createPressureIndex() {
       const entry = teamGames.get(`${gameId}|${team}`)
       return entry?.valid ? entry : undefined
     },
+    /** Pressures eines Quarterbacks (PFR-ID) in einem Spiel */
+    quarterback(gameId, pfrId) {
+      return quarterbacks.get(`${gameId}|${pfrId}`)
+    },
     get size() {
       return teamGames.size
     },
@@ -360,7 +391,7 @@ export function createPressureIndex() {
 }
 
 /** Spalten der Next Gen Stats zum Passspiel (pro QB und Woche), die die Auswertung liest */
-export const NGS_COLUMNS = ['season', 'season_type', 'week', 'team_abbr', 'avg_time_to_throw', 'attempts']
+export const NGS_COLUMNS = ['season', 'season_type', 'week', 'team_abbr', 'player_gsis_id', 'avg_time_to_throw', 'attempts']
 
 /** Woche des Super Bowls im Play-by-Play (seit 2021) – NGS zählt die Pro-Bowl-Woche mit und führt ihn eine Woche später */
 const SUPER_BOWL_WEEK = 22
@@ -376,14 +407,21 @@ function addTimeToThrow(map, key, seconds, attempts) {
   entry.attempts += attempts
 }
 
+/** NGS-Wochen, die zu einer Woche des Play-by-Play passen können */
+function ngsWeeks(seasonType, week) {
+  return seasonType === '3' && week === SUPER_BOWL_WEEK ? [week + 1, week] : [week]
+}
+
 /**
  * Liest die Next Gen Stats (alle Saisons, pro QB und Woche) und sammelt die Time to Throw
  * einer Saison je Saisonteil und Team sowie je Woche (= Spiel), gewichtet nach
- * Passversuchen. Woche 0 enthält die Saisonwerte und zählt nicht.
+ * Passversuchen, dazu je Quarterback und Woche. Woche 0 enthält die Saisonwerte und
+ * zählt nicht.
  */
 export function createNgsIndex(resolveTeam, season) {
   const teams = new Map()
   const weeks = new Map()
+  const quarterbacks = new Map()
   const unknownTeams = new Set()
   const parser = createColumnParser(NGS_COLUMNS, 'Next-Gen-Stats-CSV', (row) => {
     if (num(row.season) !== season) return
@@ -399,7 +437,15 @@ export function createNgsIndex(resolveTeam, season) {
     }
     addTimeToThrow(teams, `${seasonType}|${teamId}`, seconds, attempts)
     addTimeToThrow(weeks, `${seasonType}|${week}|${teamId}`, seconds, attempts)
+    if (row.player_gsis_id) addTimeToThrow(quarterbacks, `${seasonType}|${week}|${row.player_gsis_id}`, seconds, attempts)
   })
+  const lookup = (map, seasonType, week, id) => {
+    for (const candidate of ngsWeeks(seasonType, week)) {
+      const entry = map.get(`${seasonType}|${candidate}|${id}`)
+      if (entry) return entry.seconds / entry.attempts
+    }
+    return undefined
+  }
   return {
     push: (chunk) => parser.push(chunk),
     end: () => parser.end(),
@@ -410,17 +456,105 @@ export function createNgsIndex(resolveTeam, season) {
     },
     /** Time to Throw eines Teams in einer Woche des Play-by-Play, also in einem Spiel */
     timeToThrowInWeek(seasonType, week, teamId) {
-      const candidates = seasonType === '3' && week === SUPER_BOWL_WEEK ? [week + 1, week] : [week]
-      for (const candidate of candidates) {
-        const entry = weeks.get(`${seasonType}|${candidate}|${teamId}`)
-        if (entry) return entry.seconds / entry.attempts
-      }
-      return undefined
+      return lookup(weeks, seasonType, week, teamId)
+    },
+    /** Time to Throw eines Quarterbacks (GSIS-ID) in einer Woche des Play-by-Play */
+    playerTimeToThrow(seasonType, week, gsisId) {
+      return lookup(quarterbacks, seasonType, week, gsisId)
     },
     /** NGS-Kürzel ohne ESPN-Gegenstück (sollte leer bleiben) */
     unknownTeams,
     get size() {
       return teams.size
+    },
+  }
+}
+
+/** Spalten der PFR-Advanced-Stats zur Defense (pro Verteidiger und Spiel), die die Auswertung liest */
+export const PFR_DEF_COLUMNS = [
+  'game_id',
+  'team',
+  'pfr_player_id',
+  'pfr_player_name',
+  'def_pressures',
+  'def_sacks',
+  'def_times_hurried',
+  'def_times_hitqb',
+]
+
+/**
+ * Liest die PFR-Advanced-Stats zur Defense in einen Index Spiel+Team → Pass-Rusher mit
+ * Pressures, Sacks (auch halbe), Hurries und QB-Hits. Verteidiger ohne Pass-Rush-Werte
+ * und unplausible Zeilen fallen weg.
+ */
+export function createPassRushIndex() {
+  const teamGames = new Map()
+  const parser = createColumnParser(PFR_DEF_COLUMNS, 'PFR-Defense-CSV', (row) => {
+    if (!row.game_id || !row.team || !row.pfr_player_id) return
+    const pressures = count(row.def_pressures)
+    const hurries = count(row.def_times_hurried)
+    const hits = count(row.def_times_hitqb)
+    const sacks = num(row.def_sacks)
+    if (pressures === undefined || hurries === undefined || hits === undefined) return
+    if (sacks === undefined || sacks < 0 || sacks > 11 || !Number.isInteger(sacks * 2)) return
+    if (pressures + sacks + hurries + hits === 0) return
+    const key = `${row.game_id}|${row.team}`
+    let rushers = teamGames.get(key)
+    if (!rushers) {
+      rushers = []
+      teamGames.set(key, rushers)
+    }
+    rushers.push({ pfrId: row.pfr_player_id, name: row.pfr_player_name, pressures, sacks, hurries, hits })
+  })
+  return {
+    push: (chunk) => parser.push(chunk),
+    end: () => parser.end(),
+    /** Pass-Rusher eines Teams (nflverse-Kürzel) in einem Spiel */
+    get(gameId, team) {
+      return teamGames.get(`${gameId}|${team}`)
+    },
+    get size() {
+      return teamGames.size
+    },
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Roster: Namen und ESPN-IDs der Spieler                               */
+/* ------------------------------------------------------------------ */
+
+/** Spalten der nflverse-Roster, die die Auswertung liest */
+export const ROSTER_COLUMNS = ['gsis_id', 'espn_id', 'pfr_id', 'full_name']
+
+/** ESPN-ID als Text ("4241479"), manche Dateien schreiben sie als Kommazahl */
+function espnId(value) {
+  const n = num(value)
+  return n !== undefined && Number.isInteger(n) && n > 0 ? String(n) : undefined
+}
+
+/**
+ * Liest die nflverse-Roster einer Saison in einen Index GSIS-ID bzw. PFR-ID → Name,
+ * ESPN-ID (für den Link zur Spielerseite) und PFR-ID.
+ */
+export function createRosterIndex() {
+  const byGsis = new Map()
+  const byPfr = new Map()
+  const parser = createColumnParser(ROSTER_COLUMNS, 'Roster-CSV', (row) => {
+    const player = {
+      name: row.full_name && row.full_name !== 'NA' ? row.full_name : undefined,
+      espnId: espnId(row.espn_id),
+      pfrId: row.pfr_id && row.pfr_id !== 'NA' ? row.pfr_id : undefined,
+    }
+    if (row.gsis_id && row.gsis_id !== 'NA') byGsis.set(row.gsis_id, player)
+    if (player.pfrId) byPfr.set(player.pfrId, player)
+  })
+  return {
+    push: (chunk) => parser.push(chunk),
+    end: () => parser.end(),
+    byGsis: (id) => byGsis.get(id),
+    byPfr: (id) => byPfr.get(id),
+    get size() {
+      return byGsis.size
     },
   }
 }
@@ -593,6 +727,80 @@ function addPlay(side, p, chart, pressureCovered) {
   }
 }
 
+function createPlayer(name) {
+  return {
+    name,
+    dropbacks: 0,
+    qbEpa: 0,
+    qbSuccesses: 0,
+    cpoeSum: 0,
+    cpoeCount: 0,
+    rushes: 0,
+    rushEpa: 0,
+    rushSuccesses: 0,
+    longRuns: 0,
+    targets: 0,
+    targetEpa: 0,
+    targetSuccesses: 0,
+    airYards: 0,
+    airYardsTargets: 0,
+    yac: 0,
+  }
+}
+
+/** Spieler eines Team-Spiels nach GSIS-ID; der Name aus dem Play-by-Play ist nur die Notlösung */
+function playerOf(t, id, name) {
+  let player = t.players.get(id)
+  if (!player) {
+    player = createPlayer(name)
+    t.players.set(id, player)
+  }
+  return player
+}
+
+/** Zählt ein Play für die Spieler der Offense – nur tatsächlich gelaufene Spielzüge. */
+function addPlayerPlay(t, p) {
+  if (p.two_point_attempt === '1' || (p.play_type !== 'pass' && p.play_type !== 'run')) return
+  if (p.pass === '1') {
+    const epa = num(p.qb_epa)
+    if (p.passer_id && epa !== undefined) {
+      const passer = playerOf(t, p.passer_id, p.passer)
+      passer.dropbacks++
+      passer.qbEpa += epa
+      if (epa > 0) passer.qbSuccesses++
+      const cpoe = num(p.cpoe)
+      if (cpoe !== undefined) {
+        passer.cpoeSum += cpoe
+        passer.cpoeCount++
+      }
+    }
+  } else if (p.rush === '1' && p.rusher_id) {
+    const epa = num(p.epa)
+    if (epa !== undefined) {
+      const rusher = playerOf(t, p.rusher_id, p.rusher)
+      rusher.rushes++
+      rusher.rushEpa += epa
+      if (epa > 0) rusher.rushSuccesses++
+      if ((num(p.yards_gained) ?? 0) >= 10) rusher.longRuns++
+    }
+  }
+  if (p.play_type === 'pass' && p.sack !== '1' && p.receiver_id) {
+    const epa = num(p.epa)
+    if (epa === undefined) return
+    const receiver = playerOf(t, p.receiver_id, p.receiver)
+    t.targets++
+    receiver.targets++
+    receiver.targetEpa += epa
+    if (epa > 0) receiver.targetSuccesses++
+    const airYards = num(p.air_yards)
+    if (airYards !== undefined) {
+      receiver.airYards += airYards
+      receiver.airYardsTargets++
+    }
+    receiver.yac += num(p.yards_after_catch) ?? 0
+  }
+}
+
 function round(value, digits = 4) {
   const factor = 10 ** digits
   return Math.round(value * factor) / factor
@@ -690,13 +898,92 @@ function sourceInfo({ ftn, pfr, ngs, ftnUpdatedAt, pfrUpdatedAt, ngsUpdatedAt })
   }
 }
 
+/** Schlüssel eines Spiels: Saisonteil, Gast- und Heimteam – nur wenn beide Teams Plays haben */
+function gameKey(game) {
+  if (!game.awayId || !game.homeId || !game.teams.has(game.awayId) || !game.teams.has(game.homeId)) return undefined
+  return `${game.seasonType}-${game.awayId}-${game.homeId}`
+}
+
+/** Mehr Volumen zuerst, dann mehr EPA, dann alphabetisch – stabil über alle Läufe */
+function byVolume(volume) {
+  return (a, b) => b[volume] - a[volume] || (b.epaTotal ?? 0) - (a.epaTotal ?? 0) || a.name.localeCompare(b.name)
+}
+
+/** Spielertabellen eines Team-Spiels (Offense plus Pass-Rusher der Defense) */
+function playerTables(t, { gameId, game, pfr, ngs, passRush, roster }) {
+  const identity = (gsisId, player) => {
+    const entry = roster?.byGsis(gsisId)
+    return { id: entry?.espnId ?? null, name: entry?.name ?? player.name ?? gsisId }
+  }
+  const players = [...t.players]
+  const passing = players
+    .filter(([, p]) => p.dropbacks > 0)
+    .map(([id, p]) => {
+      const row = {
+        ...identity(id, p),
+        dropbacks: p.dropbacks,
+        epa: ratio(p.qbEpa, p.dropbacks),
+        epaTotal: round(p.qbEpa, 2),
+        sr: ratio(p.qbSuccesses, p.dropbacks),
+        cpoe: ratio(p.cpoeSum / 100, p.cpoeCount),
+      }
+      if (pfr) {
+        const pfrId = roster?.byGsis(id)?.pfrId
+        const pressure = pfrId ? pfr.quarterback(gameId, pfrId) : undefined
+        row.pressureRate = pressure ? ratio(pressure.pressured, p.dropbacks) : null
+      }
+      if (ngs) {
+        const seconds = ngs.playerTimeToThrow(game.seasonType, game.week, id)
+        row.timeToThrow = seconds === undefined ? null : round(seconds)
+      }
+      return row
+    })
+    .sort(byVolume('dropbacks'))
+  const rushing = players
+    .filter(([, p]) => p.rushes > 0)
+    .map(([id, p]) => ({
+      ...identity(id, p),
+      rushes: p.rushes,
+      epa: ratio(p.rushEpa, p.rushes),
+      epaTotal: round(p.rushEpa, 2),
+      sr: ratio(p.rushSuccesses, p.rushes),
+      long: p.longRuns,
+    }))
+    .sort(byVolume('rushes'))
+  const receiving = players
+    .filter(([, p]) => p.targets > 0)
+    .map(([id, p]) => ({
+      ...identity(id, p),
+      targets: p.targets,
+      share: ratio(p.targets, t.targets),
+      adot: ratio(p.airYards, p.airYardsTargets),
+      yac: p.yac,
+      epa: ratio(p.targetEpa, p.targets),
+      epaTotal: round(p.targetEpa, 2),
+      sr: ratio(p.targetSuccesses, p.targets),
+    }))
+    .sort(byVolume('targets'))
+  const tables = { passing, rushing, receiving }
+  if (passRush) {
+    tables.passRush = (passRush.get(gameId, t.abbr) ?? [])
+      .map(({ pfrId, name, ...values }) => {
+        const entry = roster?.byPfr(pfrId)
+        return { id: entry?.espnId ?? null, name: entry?.name ?? name, ...values }
+      })
+      .sort((a, b) => b.pressures - a.pressures || b.sacks - a.sacks || a.name.localeCompare(b.name))
+  }
+  return tables
+}
+
 /**
- * Sammelt Plays und fasst sie pro Saisonteil und Team zusammen – und pro Spiel.
+ * Sammelt Plays und fasst sie pro Saisonteil und Team zusammen – und pro Spiel und Spieler.
  * `resolveTeam` übersetzt nflverse-Kürzel in ESPN-Team-IDs. Optional kommen dazu:
  * `ftn` ({@link createFtnIndex}) für die Tendenzen, `pfr` ({@link createPressureIndex})
- * für die Pressures und `ngs` ({@link createNgsIndex}) für die Time to Throw.
+ * für die Pressures, `ngs` ({@link createNgsIndex}) für die Time to Throw,
+ * `passRush` ({@link createPassRushIndex}) für die Pass-Rusher und `roster`
+ * ({@link createRosterIndex}) für Namen und ESPN-IDs der Spieler.
  */
-export function createAggregator(resolveTeam, { ftn, pfr, ngs } = {}) {
+export function createAggregator(resolveTeam, { ftn, pfr, ngs, passRush, roster } = {}) {
   /** seasonType → { throughWeek, games, ftnGames, pressureGames, teams: Map<teamId, { games, off, def }> } */
   const seasonTypes = new Map()
   const unknownTeams = new Set()
@@ -715,10 +1002,10 @@ export function createAggregator(resolveTeam, { ftn, pfr, ngs } = {}) {
     }
     return t
   }
-  const gameTeam = (game, id) => {
+  const gameTeam = (game, id, abbr) => {
     let t = game.teams.get(id)
     if (!t) {
-      t = { off: createSide(), def: createSide() }
+      t = { abbr, off: createSide(), def: createSide(), players: new Map(), targets: 0 }
       game.teams.set(id, t)
     }
     return t
@@ -757,8 +1044,8 @@ export function createAggregator(resolveTeam, { ftn, pfr, ngs } = {}) {
         game = { seasonType, week, awayId: resolveTeam(play.away_team), homeId: resolveTeam(play.home_team), teams: new Map() }
         games.set(play.game_id, game)
       }
-      const gameOffense = gameTeam(game, offenseId)
-      const gameDefense = gameTeam(game, defenseId)
+      const gameOffense = gameTeam(game, offenseId, play.posteam)
+      const gameDefense = gameTeam(game, defenseId, play.defteam)
 
       const chart = ftn?.get(play.game_id, play.play_id)
       if (chart) entry.ftnGames.add(play.game_id)
@@ -779,6 +1066,7 @@ export function createAggregator(resolveTeam, { ftn, pfr, ngs } = {}) {
       addPlay(defense.def, play, chart, Boolean(pressure))
       addPlay(gameOffense.off, play, chart, Boolean(pressure))
       addPlay(gameDefense.def, play, chart, Boolean(pressure))
+      addPlayerPlay(gameOffense, play)
     },
 
     /** nflverse-Kürzel ohne ESPN-Gegenstück (sollte leer bleiben) */
@@ -837,7 +1125,6 @@ export function createAggregator(resolveTeam, { ftn, pfr, ngs } = {}) {
       for (const [gameId, game] of [...games].sort(([a], [b]) => a.localeCompare(b))) {
         const sideOf = (teamId) => {
           const t = game.teams.get(teamId)
-          if (!t) return undefined
           const off = pick(summarize(t.off, options), GAME_OFFENSE_KEYS)
           if (t.off.neutralPlays < MIN_GAME_NEUTRAL_PLAYS) off.proe = null
           if (ngs) {
@@ -846,10 +1133,8 @@ export function createAggregator(resolveTeam, { ftn, pfr, ngs } = {}) {
           }
           return { team: teamId, off, def: pick(summarize(t.def, { ...options, offense: false }), GAME_DEFENSE_KEYS) }
         }
-        const away = game.awayId && sideOf(game.awayId)
-        const home = game.homeId && sideOf(game.homeId)
-        if (!away || !home) continue
-        output[`${game.seasonType}-${game.awayId}-${game.homeId}`] = { id: gameId, week: game.week, away, home }
+        const key = gameKey(game)
+        if (key) output[key] = { id: gameId, week: game.week, away: sideOf(game.awayId), home: sideOf(game.homeId) }
       }
       return {
         version: GAME_FORMAT_VERSION,
@@ -860,6 +1145,32 @@ export function createAggregator(resolveTeam, { ftn, pfr, ngs } = {}) {
         ...sourceInfo({ ftn, pfr, ngs, ftnUpdatedAt, pfrUpdatedAt, ngsUpdatedAt }),
         games: output,
       }
+    },
+
+    /**
+     * Spielerwerte – eine Datei pro Spiel, Schlüssel wie bei den Werten pro Spiel.
+     * Je Team: Passing, Laufspiel und Passempfang der Offense, dazu die Pass-Rusher.
+     */
+    playerResult({ season, generatedAt, sourceUpdatedAt }) {
+      const output = {}
+      for (const [gameId, game] of [...games].sort(([a], [b]) => a.localeCompare(b))) {
+        const key = gameKey(game)
+        if (!key) continue
+        const context = { gameId, game, pfr, ngs, passRush, roster }
+        const sideOf = (teamId) => ({ team: teamId, ...playerTables(game.teams.get(teamId), context) })
+        output[key] = {
+          version: PLAYER_FORMAT_VERSION,
+          source: 'nflverse play-by-play (nflfastR)',
+          season,
+          generatedAt,
+          sourceUpdatedAt: sourceUpdatedAt ?? null,
+          id: gameId,
+          week: game.week,
+          away: sideOf(game.awayId),
+          home: sideOf(game.homeId),
+        }
+      }
+      return output
     },
   }
 }

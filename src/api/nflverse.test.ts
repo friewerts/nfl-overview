@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeAdvancedStats, normalizeGameAdvancedStats } from './nflverse'
+import { normalizeAdvancedStats, normalizeGameAdvancedStats, normalizeGamePlayerStats } from './nflverse'
 import raw from './__fixtures__/advanced-stats.json'
 
 describe('normalizeAdvancedStats', () => {
@@ -100,5 +100,46 @@ describe('normalizeGameAdvancedStats', () => {
 
   it('lehnt ein fremdes Format ab', () => {
     expect(() => normalizeGameAdvancedStats({ version: 2, games: {} })).toThrow(/Unbekanntes Format/)
+  })
+})
+
+describe('normalizeGamePlayerStats', () => {
+  const raw = {
+    version: 1,
+    season: 2026,
+    id: '2026_01_LV_KC',
+    week: 1,
+    away: {
+      team: '13',
+      passing: [{ id: '4432577', name: 'Geno Smith', dropbacks: 38, epa: -0.12, epaTotal: -4.5, sr: 0.41, cpoe: 0.02, pressureRate: null, timeToThrow: null }],
+      rushing: [],
+      receiving: [{ id: null, name: 'Rookie', targets: 3, share: 0.1, adot: null, yac: 12, epa: 0.2, epaTotal: 0.6, sr: 0.67 }],
+      passRush: [{ id: '3051909', name: 'Maxx Crosby', pressures: 6, sacks: 1.5, hurries: 3, hits: 1 }],
+    },
+    home: {
+      team: '12',
+      passing: [{ name: 'Patrick Mahomes', dropbacks: 40, epa: 0.25, epaTotal: 10, sr: 0.55, cpoe: 0.04, pressureRate: 0.3, timeToThrow: 2.8 }, { dropbacks: 1 }],
+      rushing: [{ id: '4361529', name: 'Isiah Pacheco', rushes: 18, epa: 0.05, epaTotal: 0.9, sr: 0.5, long: 2 }],
+      // ältere Datei ohne Pass-Rusher
+      receiving: [],
+    },
+  }
+
+  it('liest beide Teams mit Spielern; fehlende Werte werden undefined, Einträge ohne Namen fallen weg', () => {
+    const data = normalizeGamePlayerStats(raw)
+    expect(data).toMatchObject({ season: 2026, id: '2026_01_LV_KC' })
+    expect(data.away.teamId).toBe('13')
+    expect(data.away.passing[0]).toMatchObject({ id: '4432577', name: 'Geno Smith', dropbacks: 38, epa: -0.12 })
+    expect(data.away.passing[0]!.pressureRate).toBeUndefined()
+    expect(data.away.receiving[0]).toMatchObject({ id: undefined, name: 'Rookie', targets: 3, adot: undefined, yac: 12 })
+    expect(data.away.passRush[0]).toEqual({ id: '3051909', name: 'Maxx Crosby', pressures: 6, sacks: 1.5, hurries: 3, hits: 1 })
+    expect(data.home.passing).toHaveLength(1)
+    expect(data.home.passing[0]!.id).toBeUndefined()
+    expect(data.home.passRush).toEqual([])
+  })
+
+  it('lehnt fremde Formate und unbekannte Teams ab', () => {
+    expect(() => normalizeGamePlayerStats({ ...raw, version: 2 })).toThrow(/Unbekanntes Format/)
+    expect(() => normalizeGamePlayerStats({ ...raw, away: { ...raw.away, team: '99' } })).toThrow(/unvollständig/)
   })
 })

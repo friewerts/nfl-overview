@@ -7,14 +7,30 @@
  * CORS-Header und wären mit bis zu 20 MB pro Saison auch zu groß.
  */
 import { teamById } from '../lib/teams'
-import type { AdvancedGameStats, AdvancedSeasonStats, AdvancedSideStats, AdvancedStats, GameAdvancedStats, GameAdvancedTeam } from './types'
+import type {
+  AdvancedGameStats,
+  AdvancedSeasonStats,
+  AdvancedSideStats,
+  AdvancedStats,
+  GameAdvancedStats,
+  GameAdvancedTeam,
+  GamePlayerBase,
+  GamePlayerStats,
+  GamePlayerTeam,
+} from './types'
 
 export const ADVANCED_STATS_URL = `${import.meta.env.BASE_URL}data/advanced-stats.json`
 export const GAME_STATS_URL = `${import.meta.env.BASE_URL}data/game-stats.json`
 
+/** Spielerwerte: eine Datei pro Spiel, Schlüssel wie in game-stats.json */
+export function gamePlayersUrl(season: number, key: string): string {
+  return `${import.meta.env.BASE_URL}data/games/${season}/${key}.json`
+}
+
 /** Versionen der Formate, die scripts/update-advanced-stats.mjs schreibt */
 const FORMAT_VERSION = 1
 const GAME_FORMAT_VERSION = 1
+const PLAYER_FORMAT_VERSION = 1
 
 export class AdvancedStatsError extends Error {
   readonly status: number
@@ -41,6 +57,10 @@ export async function fetchAdvancedStats(signal?: AbortSignal): Promise<Advanced
 
 export async function fetchGameAdvancedStats(signal?: AbortSignal): Promise<AdvancedGameStats> {
   return normalizeGameAdvancedStats(await getStatsFile(GAME_STATS_URL, signal))
+}
+
+export async function fetchGamePlayerStats(season: number, key: string, signal?: AbortSignal): Promise<GamePlayerStats> {
+  return normalizeGamePlayerStats(await getStatsFile(gamePlayersUrl(season, key), signal))
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Rohdaten aus JSON sind untypisiert */
@@ -145,4 +165,71 @@ export function normalizeGameAdvancedStats(raw: Raw): AdvancedGameStats {
     sourceUpdatedAt: typeof raw.sourceUpdatedAt === 'string' ? raw.sourceUpdatedAt : undefined,
     games,
   }
+}
+
+function playerBase(raw: Raw): GamePlayerBase | undefined {
+  if (typeof raw?.name !== 'string' || !raw.name) return undefined
+  return { id: typeof raw.id === 'string' && raw.id ? raw.id : undefined, name: raw.name }
+}
+
+/** Zeilen einer Spielertabelle – Einträge ohne Namen fallen weg */
+function playerRows<T>(raw: Raw, map: (row: Raw, base: GamePlayerBase) => T): T[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((row) => {
+    const base = playerBase(row)
+    return base ? [map(row, base)] : []
+  })
+}
+
+function normalizeGamePlayerTeam(raw: Raw): GamePlayerTeam | undefined {
+  const teamId = typeof raw?.team === 'string' ? raw.team : undefined
+  if (!teamId || !teamById(teamId)) return undefined
+  return {
+    teamId,
+    passing: playerRows(raw.passing, (r, base) => ({
+      ...base,
+      dropbacks: count(r.dropbacks),
+      epa: value(r.epa),
+      epaTotal: value(r.epaTotal),
+      sr: value(r.sr),
+      cpoe: value(r.cpoe),
+      pressureRate: value(r.pressureRate),
+      timeToThrow: value(r.timeToThrow),
+    })),
+    rushing: playerRows(raw.rushing, (r, base) => ({
+      ...base,
+      rushes: count(r.rushes),
+      epa: value(r.epa),
+      epaTotal: value(r.epaTotal),
+      sr: value(r.sr),
+      long: count(r.long),
+    })),
+    receiving: playerRows(raw.receiving, (r, base) => ({
+      ...base,
+      targets: count(r.targets),
+      share: value(r.share),
+      adot: value(r.adot),
+      yac: count(r.yac),
+      epa: value(r.epa),
+      epaTotal: value(r.epaTotal),
+      sr: value(r.sr),
+    })),
+    passRush: playerRows(raw.passRush, (r, base) => ({
+      ...base,
+      pressures: count(r.pressures),
+      sacks: count(r.sacks),
+      hurries: count(r.hurries),
+      hits: count(r.hits),
+    })),
+  }
+}
+
+export function normalizeGamePlayerStats(raw: Raw): GamePlayerStats {
+  if (raw?.version !== PLAYER_FORMAT_VERSION) {
+    throw new AdvancedStatsError(422, `Unbekanntes Format der Spielerwerte (Version ${String(raw?.version)})`)
+  }
+  const away = normalizeGamePlayerTeam(raw.away)
+  const home = normalizeGamePlayerTeam(raw.home)
+  if (!away || !home || typeof raw.id !== 'string') throw new AdvancedStatsError(422, 'Spielerwerte unvollständig')
+  return { season: count(raw.season), id: raw.id, away, home }
 }

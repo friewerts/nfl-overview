@@ -1,36 +1,30 @@
 import clsx from 'clsx'
-import { useGameAdvancedStats } from '../../api/queries'
-import { useNow } from '../../hooks/useNow'
 import type { Game, GameAdvancedStats } from '../../api/types'
-import { gameAdvanced, gameMetricRows, type AdvancedGroup } from '../../lib/advancedStats'
+import { useGameAdvanced } from '../../hooks/useGameAdvanced'
+import { gameMetricRows, type AdvancedGroup } from '../../lib/advancedStats'
 import { AdvancedGlossary, GameAdvancedSources } from '../AdvancedStatsInfo'
 import { TeamLogo } from '../TeamLogo'
 import { SectionTitle } from '../ui'
 
 const GROUP_TITLES: Record<AdvancedGroup, string> = { efficiency: 'Effizienz', tendency: 'Spielweise' }
 
-/** Bis wie lange nach dem Anpfiff ein fehlendes Spiel als „kommt noch“ gilt */
-const PENDING_DAYS = 4
+/** Hinweis, solange die Advanced Stats eines Spiels noch fehlen */
+export function AdvancedPending() {
+  return (
+    <p className="card px-4 py-3 text-sm text-ink-2">
+      EPA, Success Rate &amp; Co. gibt es nach dem Spiel – sie erscheinen spätestens am nächsten Tag.
+    </p>
+  )
+}
 
 /**
  * Advanced Stats eines Spiels (EPA, Success Rate & Co.) aus den täglich berechneten
  * nflverse-Daten. Während des Spiels und bis die Daten da sind: ein Hinweis.
  */
 export function GameAdvanced({ game }: { game: Game }) {
-  const { data } = useGameAdvancedStats()
-  const now = useNow(60_000)
-  const stats = gameAdvanced(data, game)
-
-  if (!stats) {
-    const recent = now - new Date(game.date).getTime() < PENDING_DAYS * 86_400_000
-    if (!data || data.season !== game.season || !recent) return null
-    return (
-      <p className="card px-4 py-3 text-sm text-ink-2">
-        EPA, Success Rate &amp; Co. gibt es nach dem Spiel – sie erscheinen spätestens am nächsten Tag.
-      </p>
-    )
-  }
-  return <GameAdvancedCard game={game} stats={stats} />
+  const { stats, pending } = useGameAdvanced(game)
+  if (stats) return <GameAdvancedCard game={game} stats={stats} />
+  return pending ? <AdvancedPending /> : null
 }
 
 function GameAdvancedCard({ game, stats }: { game: Game; stats: GameAdvancedStats }) {

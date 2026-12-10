@@ -1,6 +1,6 @@
 import clsx from 'clsx'
 import type { ReactNode } from 'react'
-import type { AdvancedSeasonStats, GameAdvancedStats } from '../api/types'
+import type { AdvancedSeasonStats, GameAdvancedStats, GamePlayerStats } from '../api/types'
 import {
   ADVANCED_METRICS,
   advancedAsOf,
@@ -13,6 +13,7 @@ import {
   type AdvancedSide,
   type AdvancedSource,
 } from '../lib/advancedStats'
+import type { PlayerCategory, PlayerCategoryInfo } from '../lib/gamePlayerStats'
 import { ChevronDownIcon, InfoIcon } from './icons'
 
 const SOURCE_URLS = {
@@ -115,6 +116,74 @@ export function GameAdvancedSources({ stats }: { stats: GameAdvancedStats }) {
   )
 }
 
+/** Quellenangaben der Spielerwerte – Pro Football Reference und Next Gen Stats nur, wenn sie Werte geliefert haben */
+export function GamePlayerSources({ stats }: { stats: GamePlayerStats }) {
+  const nflverse = <SourceLink href={SOURCE_URLS.nflverse}>nflverse</SourceLink>
+  const teams = [stats.away, stats.home]
+  const pfr = teams.some((t) => t.passRush.length > 0 || t.passing.some((p) => p.pressureRate !== undefined))
+  const ngs = teams.some((t) => t.passing.some((p) => p.timeToThrow !== undefined))
+  return (
+    <p>
+      Quelle: {nflverse} (Play-by-Play, EPA-Modell von nflfastR, CC BY 4.0; Namen aus den Rostern)
+      {pfr && (
+        <>
+          {' '}
+          · Pressures: <SourceLink href={SOURCE_URLS.pfr}>Pro Football Reference</SourceLink>
+        </>
+      )}
+      {ngs && (
+        <>
+          {' '}
+          · Time to Throw: <SourceLink href={SOURCE_URLS.ngs}>NFL Next Gen Stats</SourceLink>
+        </>
+      )}
+    </p>
+  )
+}
+
+/** Aufklappbarer Kasten für Erklärungen */
+function GlossaryDetails({ summary, className, children }: { summary: ReactNode; className?: string; children: ReactNode }) {
+  return (
+    <details className={clsx('group card text-sm', className)}>
+      <summary className="tap-dim flex cursor-pointer list-none items-center gap-2 rounded-2xl px-4 py-3 font-medium [&::-webkit-details-marker]:hidden">
+        <InfoIcon size={16} className="shrink-0 text-ink-3" />
+        <span className="flex-1">{summary}</span>
+        <ChevronDownIcon size={16} className="shrink-0 text-ink-3 transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="space-y-5 border-t border-line px-4 pt-3 pb-4">{children}</div>
+    </details>
+  )
+}
+
+/** Erklärung der Spalten in den Spielerwerten – nur die Kategorien und Spalten, die zu sehen sind */
+export function PlayerGlossary({ categories }: { categories: PlayerCategoryInfo<PlayerCategory>[] }) {
+  return (
+    <GlossaryDetails summary="Was bedeuten DB, EPA, aDOT & Co.?">
+      <p className="text-ink-2">
+        EPA (Expected Points Added) misst, wie viele Punkte ein Play wert war – gemessen an Down, Distanz und Feldposition vorher und nachher.
+        Gezählt werden wie im Boxscore nur tatsächlich gelaufene Spielzüge, ohne durch Strafen aufgehobene Plays und Two-Point-Versuche. Die
+        Summen können deshalb leicht von den Team-Werten abweichen, die aufgehobene Plays mitzählen.
+      </p>
+      {categories.map((category) => (
+        <section key={category.key} aria-label={category.title}>
+          <h4 className="mb-2 text-xs font-semibold tracking-wide text-ink-3 uppercase">{category.title}</h4>
+          <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
+            {category.columns.map((c) => (
+              <div key={c.key}>
+                <dt className="font-medium">
+                  {c.label}
+                  {c.short !== c.label && <span className="ml-1.5 text-xs font-normal text-ink-3">{c.short}</span>}
+                </dt>
+                <dd className="mt-0.5 text-ink-2">{c.description}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+    </GlossaryDetails>
+  )
+}
+
 const GROUPS: Record<AdvancedGroup, { title: string; note: string }> = {
   efficiency: {
     title: 'Effizienz',
@@ -155,33 +224,26 @@ export function AdvancedGlossary({
   className?: string
 }) {
   return (
-    <details className={clsx('group card text-sm', className)}>
-      <summary className="tap-dim flex cursor-pointer list-none items-center gap-2 rounded-2xl px-4 py-3 font-medium [&::-webkit-details-marker]:hidden">
-        <InfoIcon size={16} className="shrink-0 text-ink-3" />
-        <span className="flex-1">{SUMMARY[groups.join(',')] ?? SUMMARY.efficiency}</span>
-        <ChevronDownIcon size={16} className="shrink-0 text-ink-3 transition-transform group-open:rotate-180" />
-      </summary>
-      <div className="space-y-5 border-t border-line px-4 pt-3 pb-4">
-        {groups.map((group) => (
-          <section key={group} aria-label={groups.length > 1 ? GROUPS[group].title : undefined}>
-            {groups.length > 1 && <h4 className="mb-2 text-xs font-semibold tracking-wide text-ink-3 uppercase">{GROUPS[group].title}</h4>}
-            <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
-              {ADVANCED_METRICS.filter(
-                (m) => m.group === group && (!keys || keys.includes(m.key)) && (!m.source || !stats || hasValues(stats, m)),
-              ).map((m) => (
-                <div key={m.key}>
-                  <dt className="font-medium">
-                    {m.label}
-                    {m.short !== m.label && <span className="ml-1.5 text-xs font-normal text-ink-3">{m.short}</span>}
-                  </dt>
-                  <dd className="mt-0.5 text-ink-2">{m.description}</dd>
-                </div>
-              ))}
-            </dl>
-            {notes && <p className="mt-3 text-xs text-ink-3">{GROUPS[group].note}</p>}
-          </section>
-        ))}
-      </div>
-    </details>
+    <GlossaryDetails summary={SUMMARY[groups.join(',')] ?? SUMMARY.efficiency} className={className}>
+      {groups.map((group) => (
+        <section key={group} aria-label={groups.length > 1 ? GROUPS[group].title : undefined}>
+          {groups.length > 1 && <h4 className="mb-2 text-xs font-semibold tracking-wide text-ink-3 uppercase">{GROUPS[group].title}</h4>}
+          <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
+            {ADVANCED_METRICS.filter(
+              (m) => m.group === group && (!keys || keys.includes(m.key)) && (!m.source || !stats || hasValues(stats, m)),
+            ).map((m) => (
+              <div key={m.key}>
+                <dt className="font-medium">
+                  {m.label}
+                  {m.short !== m.label && <span className="ml-1.5 text-xs font-normal text-ink-3">{m.short}</span>}
+                </dt>
+                <dd className="mt-0.5 text-ink-2">{m.description}</dd>
+              </div>
+            ))}
+          </dl>
+          {notes && <p className="mt-3 text-xs text-ink-3">{GROUPS[group].note}</p>}
+        </section>
+      ))}
+    </GlossaryDetails>
   )
 }

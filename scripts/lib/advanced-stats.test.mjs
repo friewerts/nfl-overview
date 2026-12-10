@@ -4,12 +4,16 @@ import {
   FTN_COLUMNS,
   NGS_COLUMNS,
   PFR_COLUMNS,
+  PFR_DEF_COLUMNS,
+  ROSTER_COLUMNS,
   createAggregator,
   createCsvParser,
   createFtnIndex,
   createNgsIndex,
+  createPassRushIndex,
   createPlayParser,
   createPressureIndex,
+  createRosterIndex,
   createTeamResolver,
   currentSeason,
 } from './advanced-stats.mjs'
@@ -616,5 +620,165 @@ describe('createAggregator pro Spiel', () => {
     expect(Object.keys(plain.games['2-13-12'].home.off)).not.toContain('pressureRate')
     expect(plain.games['2-13-12'].home.off).not.toHaveProperty('timeToThrow')
     expect(plain.games['2-13-12'].home.def).toEqual({})
+  })
+})
+
+/** PFR-Advanced-Stats zur Defense, Vorgabe: LV-Verteidiger in LV @ KC */
+function passRushIndex(rows) {
+  const defaults = { game_id: '2026_01_LV_KC', team: 'LV', def_pressures: '0', def_sacks: '0', def_times_hurried: '0', def_times_hitqb: '0' }
+  return load(createPassRushIndex(), csv(PFR_DEF_COLUMNS, rows, defaults))
+}
+
+function rosterIndex(rows) {
+  return load(createRosterIndex(), csv(ROSTER_COLUMNS, rows, {}))
+}
+
+describe('Spielerquellen', () => {
+  it('merkt sich die Pressures je Quarterback', () => {
+    const index = pressureIndex([
+      { pfr_player_id: 'MahoPa00', times_pressured: '8', times_sacked: '3' },
+      { pfr_player_id: 'WentCa00', times_pressured: '2', times_sacked: '0' },
+      { pfr_player_id: 'SmitGe00', times_pressured: 'NA', times_sacked: '0' },
+    ])
+    expect(index.quarterback('2026_01_LV_KC', 'MahoPa00')).toEqual({ pressured: 8, sacked: 3 })
+    expect(index.quarterback('2026_01_LV_KC', 'WentCa00')).toEqual({ pressured: 2, sacked: 0 })
+    expect(index.quarterback('2026_01_LV_KC', 'SmitGe00')).toBeUndefined()
+    expect(index.quarterback('2026_02_KC_WSH', 'MahoPa00')).toBeUndefined()
+  })
+
+  it('liefert die Time to Throw je Quarterback und Woche', () => {
+    const index = ngsIndex([
+      { player_gsis_id: '00-0033873', week: '1', avg_time_to_throw: '2.5', attempts: '30' },
+      { player_gsis_id: '00-0036264', week: '1', avg_time_to_throw: '3.0', attempts: '20' },
+      { player_gsis_id: '00-0033873', season_type: 'POST', week: '23', avg_time_to_throw: '2.9', attempts: '35' },
+    ])
+    expect(index.playerTimeToThrow('2', 1, '00-0033873')).toBe(2.5)
+    expect(index.playerTimeToThrow('2', 1, '00-0036264')).toBe(3)
+    expect(index.playerTimeToThrow('2', 2, '00-0033873')).toBeUndefined()
+    expect(index.playerTimeToThrow('3', 22, '00-0033873')).toBe(2.9)
+  })
+
+  it('liest die Pass-Rusher je Spiel und Team – ohne Nullzeilen und unplausible Werte', () => {
+    const index = passRushIndex([
+      { pfr_player_id: 'CrosMa00', pfr_player_name: 'Maxx Crosby', def_pressures: '6', def_sacks: '1.5', def_times_hurried: '3', def_times_hitqb: '1' },
+      // nur in der Coverage: kein Pass-Rush-Wert
+      { pfr_player_id: 'DeabNa00', pfr_player_name: 'Nate Hobbs' },
+      { pfr_player_id: 'PoweMa00', pfr_player_name: 'Malcolm Koonce', def_pressures: 'NA' },
+      { pfr_player_id: 'WilsTy00', pfr_player_name: 'Tyree Wilson', def_pressures: '2', def_sacks: '0.3' },
+      { team: 'KC', pfr_player_id: 'JoneCh00', pfr_player_name: 'Chris Jones', def_pressures: '4', def_times_hurried: '4' },
+    ])
+    expect(index.size).toBe(2)
+    expect(index.get('2026_01_LV_KC', 'LV')).toEqual([{ pfrId: 'CrosMa00', name: 'Maxx Crosby', pressures: 6, sacks: 1.5, hurries: 3, hits: 1 }])
+    expect(index.get('2026_01_LV_KC', 'KC')).toHaveLength(1)
+    expect(index.get('2026_02_KC_WSH', 'LV')).toBeUndefined()
+  })
+
+  it('ordnet GSIS- und PFR-IDs Name und ESPN-ID zu', () => {
+    const index = rosterIndex([
+      { gsis_id: '00-0033873', espn_id: '3139477', pfr_id: 'MahoPa00', full_name: 'Patrick Mahomes' },
+      { gsis_id: '00-0039999', espn_id: '4999999.0', pfr_id: 'NA', full_name: 'Rookie Player' },
+      { gsis_id: '00-0038888', espn_id: 'NA', pfr_id: '', full_name: 'Practice Squad' },
+    ])
+    expect(index.size).toBe(3)
+    expect(index.byGsis('00-0033873')).toEqual({ name: 'Patrick Mahomes', espnId: '3139477', pfrId: 'MahoPa00' })
+    expect(index.byPfr('MahoPa00')).toEqual({ name: 'Patrick Mahomes', espnId: '3139477', pfrId: 'MahoPa00' })
+    expect(index.byGsis('00-0039999')).toEqual({ name: 'Rookie Player', espnId: '4999999', pfrId: undefined })
+    expect(index.byGsis('00-0038888').espnId).toBeUndefined()
+    expect(index.byPfr('NA')).toBeUndefined()
+  })
+})
+
+describe('createAggregator pro Spieler', () => {
+  const qb = { passer_id: '00-0033873', passer: 'P.Mahomes' }
+  const plays = [
+    // Mahomes: Pass auf Kelce (Fumble nach dem Catch: QB-EPA bleibt positiv), Pass auf Rice, Sack, Scramble
+    play({ ...qb, pass: '1', epa: '-0.5', qb_epa: '0.9', cpoe: '10', receiver_id: '00-0030506', receiver: 'T.Kelce', air_yards: '8', yards_after_catch: '6' }),
+    play({ ...qb, pass: '1', epa: '-0.7', qb_epa: '-0.7', cpoe: '-30', receiver_id: '00-0039999', receiver: 'R.Rookie', air_yards: '20' }),
+    play({ ...qb, pass: '1', epa: '-1.2', qb_epa: '-1.2', sack: '1' }),
+    play({ ...qb, play_type: 'run', pass: '1', epa: '0.4', qb_epa: '0.4', yards_gained: '9' }),
+    // Lauf über 12 Yards und ein kurzer Lauf
+    play({ play_type: 'run', rush: '1', epa: '0.6', yards_gained: '12', rusher_id: '00-0038000', rusher: 'I.Pacheco' }),
+    play({ play_type: 'run', rush: '1', epa: '-0.2', yards_gained: '1', rusher_id: '00-0038000', rusher: 'I.Pacheco' }),
+    // Aufgehobener Pass, 2-Point-Versuch und Kneel zählen nicht
+    play({ ...qb, play_type: 'no_play', pass: '1', epa: '0.5', qb_epa: '0.5', receiver_id: '00-0030506' }),
+    play({ ...qb, pass: '1', two_point_attempt: '1', epa: '1', qb_epa: '1', receiver_id: '00-0030506' }),
+    play({ play_type: 'qb_kneel', rush: '1', epa: '-0.3', rusher_id: '00-0033873' }),
+    // LV: ein Pass ohne Roster-Eintrag
+    play({ posteam: 'LV', defteam: 'KC', pass: '1', epa: '0.2', qb_epa: '0.2', passer_id: '00-0037777', passer: 'G.Smith' }),
+  ]
+  const roster = rosterIndex([
+    { gsis_id: '00-0033873', espn_id: '3139477', pfr_id: 'MahoPa00', full_name: 'Patrick Mahomes' },
+    { gsis_id: '00-0030506', espn_id: '15847', pfr_id: 'KelcTr00', full_name: 'Travis Kelce' },
+    { gsis_id: '00-0038000', espn_id: '4361529', pfr_id: 'PachIs00', full_name: 'Isiah Pacheco' },
+    { gsis_id: '00-0039999', espn_id: 'NA', pfr_id: 'RookRo00', full_name: 'Rookie Receiver' },
+    { gsis_id: '00-0041111', espn_id: '3051909', pfr_id: 'CrosMa00', full_name: 'Maxx Crosby' },
+  ])
+  const pfr = pressureIndex([{ pfr_player_id: 'MahoPa00', times_pressured: '2', times_sacked: '1' }])
+  const ngs = ngsIndex([{ player_gsis_id: '00-0033873', week: '1', avg_time_to_throw: '2.75', attempts: '30' }])
+  const passRush = passRushIndex([
+    { pfr_player_id: 'WilsTy00', pfr_player_name: 'Tyree Wilson', def_pressures: '1', def_times_hurried: '1' },
+    { pfr_player_id: 'CrosMa00', pfr_player_name: 'Maxx Crosby', def_pressures: '2', def_sacks: '1', def_times_hurried: '1' },
+  ])
+
+  function players(sources) {
+    const aggregator = createAggregator(resolve, sources)
+    for (const p of plays) aggregator.add(p)
+    return aggregator.playerResult({ season: 2026, generatedAt: 'jetzt', sourceUpdatedAt: 'gestern' })
+  }
+  const data = players({ roster, pfr, ngs, passRush })
+  const game = data['2-13-12']
+
+  it('legt eine Datei pro Spiel unter dem Spielschlüssel an', () => {
+    expect(Object.keys(data)).toEqual(['2-13-12'])
+    expect(game).toMatchObject({ version: 1, season: 2026, generatedAt: 'jetzt', sourceUpdatedAt: 'gestern', id: '2026_01_LV_KC', week: 1 })
+    expect(game.home.team).toBe('12')
+    expect(game.away.team).toBe('13')
+  })
+
+  it('zählt beim Passing Dropbacks mit QB-EPA, dazu Pressure-Quote und Time to Throw', () => {
+    expect(game.home.passing).toEqual([
+      {
+        id: '3139477',
+        name: 'Patrick Mahomes',
+        dropbacks: 4,
+        epa: -0.15,
+        epaTotal: -0.6,
+        sr: 0.5,
+        cpoe: -0.1,
+        pressureRate: 0.5,
+        timeToThrow: 2.75,
+      },
+    ])
+  })
+
+  it('zählt Läufe ohne Scrambles und Kneels', () => {
+    expect(game.home.rushing).toEqual([{ id: '4361529', name: 'Isiah Pacheco', rushes: 2, epa: 0.2, epaTotal: 0.4, sr: 0.5, long: 1 }])
+  })
+
+  it('zählt Targets mit EPA, Anteil, aDOT und Yards nach dem Catch', () => {
+    expect(game.home.receiving).toEqual([
+      // gleich viele Targets: mehr EPA zuerst
+      { id: '15847', name: 'Travis Kelce', targets: 1, share: 0.5, adot: 8, yac: 6, epa: -0.5, epaTotal: -0.5, sr: 0 },
+      { id: null, name: 'Rookie Receiver', targets: 1, share: 0.5, adot: 20, yac: 0, epa: -0.7, epaTotal: -0.7, sr: 0 },
+    ])
+  })
+
+  it('übernimmt die Pass-Rusher der Defense, die meisten Pressures zuerst', () => {
+    expect(game.away.passRush).toEqual([
+      { id: '3051909', name: 'Maxx Crosby', pressures: 2, sacks: 1, hurries: 1, hits: 0 },
+      { id: null, name: 'Tyree Wilson', pressures: 1, sacks: 0, hurries: 1, hits: 0 },
+    ])
+    expect(game.home.passRush).toEqual([])
+  })
+
+  it('kommt ohne Zusatzquellen aus: Kurznamen, keine IDs, keine Quellen-Werte', () => {
+    const plain = players({})['2-13-12']
+    expect(plain.home.passing[0]).toEqual({ id: null, name: 'P.Mahomes', dropbacks: 4, epa: -0.15, epaTotal: -0.6, sr: 0.5, cpoe: -0.1 })
+    expect(plain.away.passing[0]).toMatchObject({ id: null, name: 'G.Smith', dropbacks: 1 })
+    expect(plain.home).not.toHaveProperty('passRush')
+  })
+
+  it('setzt ohne PFR-Zeile des Quarterbacks die Pressure-Quote auf null', () => {
+    expect(game.away.passing[0]).toMatchObject({ name: 'G.Smith', pressureRate: null, timeToThrow: null })
   })
 })
