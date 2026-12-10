@@ -22,6 +22,15 @@ describe('normalizeAdvancedStats', () => {
     expect(kc.def.proe).toBeUndefined()
   })
 
+  it('liest die Tendenzen aus dem FTN-Charting', () => {
+    expect(data.ftnUpdatedAt).toBe('2026-12-09T06:00:55.000Z')
+    expect(data.seasonTypes[0]!.ftnGames).toBe(193)
+    const kc = data.seasonTypes[0]!.teams[0]!
+    expect(kc.off).toMatchObject({ charted: 760, paRate: 0.2823, paEpa: 0.2322, motionRate: 0.5553, rpoRate: 0.1026 })
+    expect(kc.def).toMatchObject({ charted: 777, blitzRate: 0.2702, blitzEpa: -0.0648, avgRushers: 4.3383, boxRate: 0.0195 })
+    expect(kc.def.paRate).toBeUndefined()
+  })
+
   it('macht aus null keinen Wert und aus Unsinn keine Zahl', () => {
     const team = { games: 1, off: { plays: 0, epa: null, sr: 'viel' }, def: {} }
     const parsed = normalizeAdvancedStats({
@@ -34,6 +43,11 @@ describe('normalizeAdvancedStats', () => {
     expect(off.epa).toBeUndefined()
     expect(off.sr).toBeUndefined()
     expect(parsed.seasonTypes[0]!.teams[0]!.def.plays).toBe(0)
+    // ohne FTN-Charting keine Tendenzen
+    expect(parsed.ftnUpdatedAt).toBeUndefined()
+    expect(parsed.seasonTypes[0]!.ftnGames).toBeUndefined()
+    expect(off.charted).toBeUndefined()
+    expect(off.paRate).toBeUndefined()
   })
 
   it('lehnt ein fremdes Format ab', () => {

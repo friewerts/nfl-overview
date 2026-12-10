@@ -1,7 +1,9 @@
 /**
  * Advanced Stats aus den Play-by-Play-Daten von nflverse (EPA-Modell von nflfastR):
  * EPA, Success Rate & Co. pro Team – für die Offense und die Defense (zugelassene
- * Werte), getrennt nach Regular Season und Playoffs.
+ * Werte), getrennt nach Regular Season und Playoffs. Dazu Tendenzen aus dem
+ * FTN-Charting (FTN Data via nflverse, CC BY-SA 4.0), über Spiel- und Play-ID mit
+ * den Play-by-Play-Daten verknüpft.
  *
  * Reine Funktionen ohne Netzwerk und Dateisystem. Das CLI steht in
  * scripts/update-advanced-stats.mjs, die Tests in advanced-stats.test.mjs.
@@ -19,6 +21,16 @@
  * - PROE (nur Offense): Passquote minus erwartete Passquote (`xpass`) auf 1. und
  *   2. Down in neutralen Situationen – Siegchance 20–80 %, nicht in den letzten zwei
  *   Minuten einer Halbzeit.
+ *
+ * Tendenzen (FTN), jeweils über die EPA-Plays mit FTN-Charting:
+ * - Play Action, Screens: Anteil der Dropbacks; Motion, No Huddle, RPO: Anteil aller
+ *   Plays; Under Center: Anteil der Plays mit bekannter QB-Position (U/S/P).
+ * - EPA mit bzw. ohne Play Action: EPA pro Dropback.
+ * - Blitz (Defense): Dropbacks mit mindestens einem Blitzer, über Dropbacks mit
+ *   plausiblem Pass-Rush (1–11 Rusher, davon höchstens alle Blitzer – die Daten
+ *   enthalten Tippfehler wie 56). Dazu EPA beim Blitz bzw. ohne und die Pass-Rusher
+ *   im Schnitt.
+ * - Box 8+ (Defense): Anteil der Läufe gegen acht oder mehr Verteidiger in der Box.
  */
 
 /** Version des JSON-Formats – die App liest nur diese */
@@ -33,6 +45,7 @@ const ABBR_ALIASES = { LA: 'LAR', WAS: 'WSH' }
 /** Spalten der Play-by-Play-CSV, die die Auswertung liest */
 export const COLUMNS = [
   'game_id',
+  'play_id',
   'season',
   'season_type',
   'week',
@@ -182,24 +195,94 @@ export function createCsvParser(onRecord) {
 }
 
 /**
- * Liest Play-by-Play-CSV und ruft `onPlay` mit einem Objekt aus den Spalten von
- * {@link COLUMNS} auf. Fehlt eine Spalte, wirft `push` einen Fehler – lieber gar
- * keine Werte als falsche.
+ * CSV mit Kopfzeile: ruft `onRow` für jede Zeile mit einem Objekt aus den gewünschten
+ * Spalten auf. Fehlt eine Spalte, wirft `push` einen Fehler – lieber gar keine Werte
+ * als falsche.
  */
-export function createPlayParser(onPlay) {
+function createColumnParser(columns, label, onRow) {
   let indices
   return createCsvParser((record) => {
     if (!indices) {
       const position = new Map(record.map((name, i) => [name, i]))
-      const missing = COLUMNS.filter((name) => !position.has(name))
-      if (missing.length > 0) throw new Error(`Spalten fehlen in der Play-by-Play-CSV: ${missing.join(', ')}`)
-      indices = COLUMNS.map((name) => position.get(name))
+      const missing = columns.filter((name) => !position.has(name))
+      if (missing.length > 0) throw new Error(`Spalten fehlen in der ${label}: ${missing.join(', ')}`)
+      indices = columns.map((name) => position.get(name))
       return
     }
-    const play = {}
-    for (let i = 0; i < COLUMNS.length; i++) play[COLUMNS[i]] = record[indices[i]] ?? ''
-    onPlay(play)
+    const row = {}
+    for (let i = 0; i < columns.length; i++) row[columns[i]] = record[indices[i]] ?? ''
+    onRow(row)
   })
+}
+
+/** Liest Play-by-Play-CSV und ruft `onPlay` mit den Spalten von {@link COLUMNS} auf. */
+export function createPlayParser(onPlay) {
+  return createColumnParser(COLUMNS, 'Play-by-Play-CSV', onPlay)
+}
+
+/* ------------------------------------------------------------------ */
+/* FTN-Charting                                                         */
+/* ------------------------------------------------------------------ */
+
+/** Spalten der FTN-Charting-CSV, die die Auswertung liest */
+export const FTN_COLUMNS = [
+  'nflverse_game_id',
+  'nflverse_play_id',
+  'qb_location',
+  'n_defense_box',
+  'is_no_huddle',
+  'is_motion',
+  'is_play_action',
+  'is_screen_pass',
+  'is_rpo',
+  'n_blitzers',
+  'n_pass_rushers',
+]
+
+const QB_LOCATIONS = new Set(['U', 'S', 'P'])
+
+/** Schlüssel eines Plays – Play-IDs kommen mal als "40", mal als "40.0" */
+export function playKey(gameId, playId) {
+  return `${gameId}|${Number(playId)}`
+}
+
+/** Anzahl Spieler: nur 1–11 ist plausibel */
+function players(value) {
+  const n = num(value)
+  return n !== undefined && Number.isInteger(n) && n >= 1 && n <= 11 ? n : undefined
+}
+
+/**
+ * Liest FTN-Charting-CSV in einen Index Spiel+Play → kompakte Charting-Werte, der
+ * später beim Durchlauf der Play-by-Play-Daten nachgeschlagen wird.
+ */
+export function createFtnIndex() {
+  const charts = new Map()
+  const parser = createColumnParser(FTN_COLUMNS, 'FTN-Charting-CSV', (row) => {
+    if (!row.nflverse_game_id || num(row.nflverse_play_id) === undefined) return
+    const rushers = players(row.n_pass_rushers)
+    const blitzers = num(row.n_blitzers) ?? 0
+    const rushKnown = rushers !== undefined && Number.isInteger(blitzers) && blitzers >= 0 && blitzers <= rushers
+    charts.set(playKey(row.nflverse_game_id, row.nflverse_play_id), {
+      qb: QB_LOCATIONS.has(row.qb_location) ? row.qb_location : undefined,
+      box: players(row.n_defense_box),
+      noHuddle: row.is_no_huddle === 'TRUE',
+      motion: row.is_motion === 'TRUE',
+      playAction: row.is_play_action === 'TRUE',
+      screen: row.is_screen_pass === 'TRUE',
+      rpo: row.is_rpo === 'TRUE',
+      rushers: rushKnown ? rushers : undefined,
+      blitz: rushKnown && blitzers > 0,
+    })
+  })
+  return {
+    push: (chunk) => parser.push(chunk),
+    end: () => parser.end(),
+    get: (gameId, playId) => charts.get(playKey(gameId, playId)),
+    get size() {
+      return charts.size
+    },
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -234,13 +317,67 @@ function createSide() {
     neutralPlays: 0,
     neutralDropbacks: 0,
     neutralXpass: 0,
+    // FTN-Charting
+    charted: 0,
+    chartedDropbacks: 0,
+    motion: 0,
+    noHuddle: 0,
+    rpo: 0,
+    qbKnown: 0,
+    underCenter: 0,
+    screens: 0,
+    paDropbacks: 0,
+    paEpa: 0,
+    noPaEpa: 0,
+    rushCharted: 0,
+    rushersSum: 0,
+    blitzes: 0,
+    blitzEpa: 0,
+    noBlitzEpa: 0,
+    boxKnown: 0,
+    stackedBoxes: 0,
   }
 }
 
 const SCRIMMAGE_PLAY_TYPES = new Set(['pass', 'run', 'field_goal', 'qb_kneel', 'qb_spike'])
 
+/** Zählt das FTN-Charting eines EPA-Plays für eine Seite. */
+function addChart(side, chart, epa, isDropback) {
+  side.charted++
+  if (chart.motion) side.motion++
+  if (chart.noHuddle) side.noHuddle++
+  if (chart.rpo) side.rpo++
+  if (chart.qb) {
+    side.qbKnown++
+    if (chart.qb === 'U') side.underCenter++
+  }
+  if (isDropback) {
+    side.chartedDropbacks++
+    if (chart.screen) side.screens++
+    if (chart.playAction) {
+      side.paDropbacks++
+      side.paEpa += epa
+    } else {
+      side.noPaEpa += epa
+    }
+    if (chart.rushers !== undefined) {
+      side.rushCharted++
+      side.rushersSum += chart.rushers
+      if (chart.blitz) {
+        side.blitzes++
+        side.blitzEpa += epa
+      } else {
+        side.noBlitzEpa += epa
+      }
+    }
+  } else if (chart.box !== undefined) {
+    side.boxKnown++
+    if (chart.box >= 8) side.stackedBoxes++
+  }
+}
+
 /** Zählt ein Play für eine Seite (Offense des Ballbesitzers bzw. Defense des Gegners). */
-function addPlay(side, p) {
+function addPlay(side, p, chart) {
   if (p.two_point_attempt === '1') return
   const isDropback = p.pass === '1'
   const isRush = p.rush === '1' && !isDropback
@@ -260,6 +397,7 @@ function addPlay(side, p) {
       side.rushEpa += epa
       side.rushSuccesses += success
     }
+    if (chart) addChart(side, chart, epa, isDropback)
 
     const xpass = num(p.xpass)
     const wp = num(p.wp)
@@ -315,7 +453,7 @@ function ratio(numerator, denominator) {
 }
 
 /** Kennzahlen einer Seite; fehlende Werte sind `null` (unbekannt ist nicht 0). */
-function summarize(side, { offense }) {
+function summarize(side, { offense, withFtn }) {
   const stats = {
     plays: side.plays,
     epa: ratio(side.epa, side.plays),
@@ -334,15 +472,39 @@ function summarize(side, { offense }) {
     sackRate: ratio(side.sacks, side.passPlays),
   }
   if (offense) stats.proe = ratio(side.neutralDropbacks - side.neutralXpass, side.neutralPlays)
+  if (!withFtn) return stats
+
+  stats.charted = side.charted
+  if (offense) {
+    Object.assign(stats, {
+      paRate: ratio(side.paDropbacks, side.chartedDropbacks),
+      paEpa: ratio(side.paEpa, side.paDropbacks),
+      noPaEpa: ratio(side.noPaEpa, side.chartedDropbacks - side.paDropbacks),
+      motionRate: ratio(side.motion, side.charted),
+      underCenterRate: ratio(side.underCenter, side.qbKnown),
+      noHuddleRate: ratio(side.noHuddle, side.charted),
+      screenRate: ratio(side.screens, side.chartedDropbacks),
+      rpoRate: ratio(side.rpo, side.charted),
+    })
+  } else {
+    Object.assign(stats, {
+      blitzRate: ratio(side.blitzes, side.rushCharted),
+      blitzEpa: ratio(side.blitzEpa, side.blitzes),
+      noBlitzEpa: ratio(side.noBlitzEpa, side.rushCharted - side.blitzes),
+      avgRushers: ratio(side.rushersSum, side.rushCharted),
+      boxRate: ratio(side.stackedBoxes, side.boxKnown),
+    })
+  }
   return stats
 }
 
 /**
  * Sammelt Plays und fasst sie pro Saisonteil und Team zusammen.
- * `resolveTeam` übersetzt nflverse-Kürzel in ESPN-Team-IDs.
+ * `resolveTeam` übersetzt nflverse-Kürzel in ESPN-Team-IDs; mit `ftn` (aus
+ * {@link createFtnIndex}) kommen die Tendenzen dazu.
  */
-export function createAggregator(resolveTeam) {
-  /** seasonType → { throughWeek, games, teams: Map<teamId, { games, off, def }> } */
+export function createAggregator(resolveTeam, { ftn } = {}) {
+  /** seasonType → { throughWeek, games, ftnGames, teams: Map<teamId, { games, off, def }> } */
   const seasonTypes = new Map()
   const unknownTeams = new Set()
   const seasons = new Set()
@@ -373,7 +535,7 @@ export function createAggregator(resolveTeam) {
 
       let entry = seasonTypes.get(seasonType)
       if (!entry) {
-        entry = { throughWeek: 0, games: new Set(), teams: new Map() }
+        entry = { throughWeek: 0, games: new Set(), ftnGames: new Set(), teams: new Map() }
         seasonTypes.set(seasonType, entry)
       }
       entry.games.add(play.game_id)
@@ -384,8 +546,10 @@ export function createAggregator(resolveTeam) {
       const defense = team(entry, defenseId)
       offense.games.add(play.game_id)
       defense.games.add(play.game_id)
-      addPlay(offense.off, play)
-      addPlay(defense.def, play)
+      const chart = ftn?.get(play.game_id, play.play_id)
+      if (chart) entry.ftnGames.add(play.game_id)
+      addPlay(offense.off, play, chart)
+      addPlay(defense.def, play, chart)
     },
 
     /** nflverse-Kürzel ohne ESPN-Gegenstück (sollte leer bleiben) */
@@ -396,18 +560,24 @@ export function createAggregator(resolveTeam) {
       return plays
     },
 
-    result({ season, generatedAt, sourceUpdatedAt }) {
+    result({ season, generatedAt, sourceUpdatedAt, ftnUpdatedAt }) {
+      const withFtn = Boolean(ftn)
       const output = {}
       for (const [seasonType, entry] of [...seasonTypes].sort(([a], [b]) => a.localeCompare(b))) {
         const teams = {}
         for (const [id, t] of [...entry.teams].sort(([a], [b]) => Number(a) - Number(b))) {
           teams[id] = {
             games: t.games.size,
-            off: summarize(t.off, { offense: true }),
-            def: summarize(t.def, { offense: false }),
+            off: summarize(t.off, { offense: true, withFtn }),
+            def: summarize(t.def, { offense: false, withFtn }),
           }
         }
-        output[seasonType] = { throughWeek: entry.throughWeek, games: entry.games.size, teams }
+        output[seasonType] = {
+          throughWeek: entry.throughWeek,
+          games: entry.games.size,
+          ...(withFtn && { ftnGames: entry.ftnGames.size }),
+          teams,
+        }
       }
       return {
         version: FORMAT_VERSION,
@@ -415,6 +585,7 @@ export function createAggregator(resolveTeam) {
         season,
         generatedAt,
         sourceUpdatedAt: sourceUpdatedAt ?? null,
+        ...(withFtn && { ftn: { source: 'FTN Data via nflverse', license: 'CC BY-SA 4.0', updatedAt: ftnUpdatedAt ?? null } }),
         seasonTypes: output,
       }
     },

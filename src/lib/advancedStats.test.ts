@@ -7,6 +7,7 @@ import {
   advancedSeason,
   directionFor,
   formatAdvanced,
+  hasFtn,
   metricsFor,
 } from './advancedStats'
 
@@ -25,6 +26,9 @@ describe('Advanced-Stats-Katalog', () => {
     expect(formatAdvanced(metric('sr'), 0.4868, false)).toBe('48,7')
     expect(formatAdvanced(metric('cpoe'), 0.0113)).toBe('+1,1 %')
     expect(formatAdvanced(metric('proe'), -0.0452, false)).toBe('−4,5')
+    expect(formatAdvanced(metric('paRate'), 0.2823)).toBe('28,2 %')
+    expect(formatAdvanced(metric('avgRushers'), 4.3383)).toBe('4,34')
+    expect(formatAdvanced(metric('avgRushers'), 4.3)).toBe('4,30')
     expect(formatAdvanced(metric('epa'), undefined)).toBe('–')
   })
 
@@ -35,11 +39,40 @@ describe('Advanced-Stats-Katalog', () => {
     expect(directionFor(metric('sackRate'), 'off')).toBe(false)
     expect(directionFor(metric('sackRate'), 'def')).toBe(true)
     expect(directionFor(metric('proe'), 'off')).toBeNull()
+    // Tendenzen: Quoten ohne Wertung, EPA mit – bei der Defense ist weniger zugelassenes EPA besser
+    expect(directionFor(metric('blitzRate'), 'def')).toBeNull()
+    expect(directionFor(metric('paEpa'), 'off')).toBe(true)
+    expect(directionFor(metric('blitzEpa'), 'def')).toBe(false)
   })
 
-  it('zeigt PROE nur bei der Offense', () => {
-    expect(metricsFor('off').map((m) => m.key)).toContain('proe')
-    expect(metricsFor('def').map((m) => m.key)).not.toContain('proe')
+  it('teilt die Kennzahlen in Effizienz und Tendenzen', () => {
+    const keys = (...args: Parameters<typeof metricsFor>) => metricsFor(...args).map((m) => m.key)
+    expect(keys('off', 'efficiency')).toEqual(['epa', 'sr', 'passEpa', 'passSr', 'rushEpa', 'rushSr', 'explosive', 'cpoe', 'rzTd', 'sackRate'])
+    expect(keys('def', 'efficiency')).toEqual(keys('off', 'efficiency'))
+    // PROE kommt aus den Play-by-Play-Daten, der Rest nur mit FTN-Charting
+    expect(keys('off', 'tendency')).toEqual(['proe'])
+    expect(keys('off', 'tendency', { ftn: true })).toEqual([
+      'proe',
+      'paRate',
+      'paEpa',
+      'noPaEpa',
+      'motionRate',
+      'underCenterRate',
+      'noHuddleRate',
+      'screenRate',
+      'rpoRate',
+    ])
+    expect(keys('def', 'tendency')).toEqual([])
+    expect(keys('def', 'tendency', { ftn: true })).toEqual(['blitzRate', 'blitzEpa', 'noBlitzEpa', 'avgRushers', 'boxRate'])
+    expect(new Set(ADVANCED_METRICS.map((m) => m.key)).size).toBe(ADVANCED_METRICS.length)
+  })
+
+  it('erkennt, ob FTN-Charting vorliegt', () => {
+    const base = { seasonType: 2, throughWeek: 13, games: 193, teams: [] }
+    expect(hasFtn(undefined)).toBe(false)
+    expect(hasFtn(base)).toBe(false)
+    expect(hasFtn({ ...base, ftnGames: 0 })).toBe(false)
+    expect(hasFtn({ ...base, ftnGames: 180 })).toBe(true)
   })
 
   it('vergibt Ränge je nach Seite', () => {

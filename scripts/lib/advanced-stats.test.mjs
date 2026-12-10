@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   COLUMNS,
+  FTN_COLUMNS,
   createAggregator,
   createCsvParser,
+  createFtnIndex,
   createPlayParser,
   createTeamResolver,
   currentSeason,
@@ -105,6 +107,7 @@ const resolve = createTeamResolver([
 function play(overrides) {
   return {
     game_id: '2026_01_LV_KC',
+    play_id: '1',
     season: '2026',
     season_type: 'REG',
     week: '1',
@@ -129,10 +132,13 @@ function play(overrides) {
   }
 }
 
-function aggregate(plays) {
-  const aggregator = createAggregator(resolve)
+function aggregate(plays, ftn) {
+  const aggregator = createAggregator(resolve, { ftn })
   for (const p of plays) aggregator.add(p)
-  return { aggregator, data: aggregator.result({ season: 2026, generatedAt: 'jetzt', sourceUpdatedAt: undefined }) }
+  return {
+    aggregator,
+    data: aggregator.result({ season: 2026, generatedAt: 'jetzt', sourceUpdatedAt: undefined, ftnUpdatedAt: 'gestern' }),
+  }
 }
 
 describe('createAggregator', () => {
@@ -232,5 +238,149 @@ describe('createAggregator', () => {
     const { aggregator: a } = aggregate([play({ posteam: 'OAK', pass: '1', epa: '1' })])
     expect([...a.unknownTeams]).toEqual(['OAK'])
     expect(a.plays).toBe(0)
+  })
+
+  it('lässt die Tendenzen ohne FTN-Charting weg', () => {
+    expect(data).not.toHaveProperty('ftn')
+    expect(reg).not.toHaveProperty('ftnGames')
+    expect(kc.off).not.toHaveProperty('charted')
+    expect(kc.off).not.toHaveProperty('paRate')
+    expect(kc.def).not.toHaveProperty('blitzRate')
+  })
+})
+
+/* ------------------------------------------------------------------ */
+
+/** FTN-Charting-CSV mit neutralen Vorgaben; Spalten in anderer Reihenfolge als FTN_COLUMNS */
+function ftnIndex(rows) {
+  const defaults = {
+    nflverse_game_id: '2026_01_LV_KC',
+    qb_location: 'S',
+    n_defense_box: '6',
+    is_no_huddle: 'FALSE',
+    is_motion: 'FALSE',
+    is_play_action: 'FALSE',
+    is_screen_pass: 'FALSE',
+    is_rpo: 'FALSE',
+    n_blitzers: '0',
+    n_pass_rushers: '4',
+  }
+  const header = ['ftn_game_id', ...[...FTN_COLUMNS].reverse(), 'date_pulled']
+  const lines = rows.map((row) => header.map((name) => ({ ...defaults, ...row })[name] ?? '').join(','))
+  const index = createFtnIndex()
+  index.push(`${[header.join(','), ...lines].join('\n')}\n`)
+  index.end()
+  return index
+}
+
+describe('createFtnIndex', () => {
+  it('verknüpft über Spiel- und Play-ID, auch wenn die Play-ID als Dezimalzahl kommt', () => {
+    const index = ftnIndex([{ nflverse_play_id: '40', is_play_action: 'TRUE', qb_location: 'U', n_blitzers: '1', n_pass_rushers: '5' }])
+    expect(index.size).toBe(1)
+    expect(index.get('2026_01_LV_KC', '40.0')).toEqual({
+      qb: 'U',
+      box: 6,
+      noHuddle: false,
+      motion: false,
+      playAction: true,
+      screen: false,
+      rpo: false,
+      rushers: 5,
+      blitz: true,
+    })
+    expect(index.get('2026_02_KC_WSH', '40')).toBeUndefined()
+  })
+
+  it('verwirft unplausible Werte statt sie zu zählen', () => {
+    const index = ftnIndex([
+      // Tippfehler in den Daten: 56 Pass-Rusher, 52 Blitzer
+      { nflverse_play_id: '1', n_blitzers: '52', n_pass_rushers: '56', n_defense_box: '0', qb_location: '0' },
+      // mehr Blitzer als Pass-Rusher
+      { nflverse_play_id: '2', n_blitzers: '6', n_pass_rushers: '5', n_defense_box: '12' },
+      // ohne Game- oder Play-ID nicht zuzuordnen
+      { nflverse_play_id: '' },
+      { nflverse_game_id: '', nflverse_play_id: '3' },
+    ])
+    expect(index.size).toBe(2)
+    expect(index.get('2026_01_LV_KC', '1')).toMatchObject({ qb: undefined, box: undefined, rushers: undefined, blitz: false })
+    expect(index.get('2026_01_LV_KC', '2')).toMatchObject({ box: undefined, rushers: undefined, blitz: false })
+  })
+
+  it('bricht ab, wenn eine benötigte Spalte fehlt', () => {
+    const index = createFtnIndex()
+    expect(() => index.push('nflverse_game_id,nflverse_play_id,is_motion\n')).toThrow(/Spalten fehlen in der FTN-Charting-CSV.*qb_location/)
+  })
+})
+
+describe('createAggregator mit FTN-Charting', () => {
+  const ftn = ftnIndex([
+    { nflverse_play_id: '10', is_play_action: 'TRUE', is_motion: 'TRUE', qb_location: 'U', n_blitzers: '1', n_pass_rushers: '5' },
+    { nflverse_play_id: '11', is_screen_pass: 'TRUE', n_pass_rushers: '4' },
+    { nflverse_play_id: '12', is_no_huddle: 'TRUE', n_blitzers: '52', n_pass_rushers: '56' },
+    { nflverse_play_id: '13', is_rpo: 'TRUE', is_motion: 'TRUE', qb_location: 'U', n_defense_box: '8' },
+    { nflverse_play_id: '14', qb_location: '0', n_defense_box: '7' },
+    { nflverse_play_id: '15', qb_location: 'P', n_defense_box: '0' },
+    { nflverse_play_id: '17', is_motion: 'TRUE' },
+  ])
+  const { data } = aggregate(
+    [
+      // gechartete Dropbacks: Play Action mit Blitz, Screen ohne Blitz, No Huddle mit Tippfehler beim Pass-Rush
+      play({ play_id: '10.0', pass: '1', epa: '0.6' }),
+      play({ play_id: '11', pass: '1', epa: '-0.4' }),
+      play({ play_id: '12', pass: '1', epa: '0.2' }),
+      // gechartete Läufe: RPO gegen 8 Mann in der Box, unbekannte QB-Position, unplausible Box
+      play({ play_id: '13', play_type: 'run', rush: '1', epa: '0.3' }),
+      play({ play_id: '14', play_type: 'run', rush: '1', epa: '-0.2' }),
+      play({ play_id: '15', play_type: 'run', rush: '1', epa: '0.1' }),
+      // ohne Charting
+      play({ play_id: '16', pass: '1', epa: '1' }),
+      // gechartet, aber kein EPA-Play
+      play({ play_id: '17', play_type: 'qb_kneel', epa: '-0.3' }),
+      // anderes Spiel mit derselben Play-ID wie oben: kein Charting
+      play({ game_id: '2026_02_KC_WSH', week: '2', defteam: 'WSH', play_id: '10', pass: '1', epa: '0.5' }),
+    ],
+    ftn,
+  )
+  const reg = data.seasonTypes['2']
+  const kc = reg.teams['12']
+  const lv = reg.teams['13']
+
+  it('vermerkt Quelle, Stand und die Spiele mit Charting', () => {
+    expect(data.ftn).toEqual({ source: 'FTN Data via nflverse', license: 'CC BY-SA 4.0', updatedAt: 'gestern' })
+    expect(reg).toMatchObject({ games: 2, ftnGames: 1 })
+  })
+
+  it('berechnet die Tendenzen der Offense über die gecharteten EPA-Plays', () => {
+    expect(kc.off.plays).toBe(8)
+    expect(kc.off.charted).toBe(6)
+    expect(kc.off.paRate).toBeCloseTo(1 / 3, 4)
+    expect(kc.off.paEpa).toBe(0.6)
+    expect(kc.off.noPaEpa).toBeCloseTo(-0.1, 4)
+    expect(kc.off.motionRate).toBeCloseTo(2 / 6, 4)
+    // bekannte QB-Position bei 5 Plays, davon 2 unter Center
+    expect(kc.off.underCenterRate).toBe(0.4)
+    expect(kc.off.noHuddleRate).toBeCloseTo(1 / 6, 4)
+    expect(kc.off.screenRate).toBeCloseTo(1 / 3, 4)
+    expect(kc.off.rpoRate).toBeCloseTo(1 / 6, 4)
+    expect(kc.off).not.toHaveProperty('blitzRate')
+  })
+
+  it('berechnet Blitz und Box der Defense nur über plausible Werte', () => {
+    expect(lv.def.charted).toBe(6)
+    // 2 Dropbacks mit plausiblem Pass-Rush, einer davon mit Blitz
+    expect(lv.def.blitzRate).toBe(0.5)
+    expect(lv.def.blitzEpa).toBe(0.6)
+    expect(lv.def.noBlitzEpa).toBe(-0.4)
+    expect(lv.def.avgRushers).toBe(4.5)
+    // 2 Läufe mit plausibler Box, einer gegen 8 Mann
+    expect(lv.def.boxRate).toBe(0.5)
+    expect(lv.def).not.toHaveProperty('paRate')
+  })
+
+  it('liefert ohne gecharteten Play null statt 0', () => {
+    const wsh = reg.teams['28']
+    expect(wsh.def.charted).toBe(0)
+    expect(wsh.def).toMatchObject({ blitzRate: null, blitzEpa: null, avgRushers: null, boxRate: null })
+    expect(lv.off).toMatchObject({ charted: 0, paRate: null, motionRate: null })
   })
 })

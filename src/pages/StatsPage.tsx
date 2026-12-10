@@ -5,13 +5,22 @@ import { AdvancedStatsError } from '../api/nflverse'
 import { useAdvancedStats, useLeaders, useTeamStats } from '../api/queries'
 import type { TeamStatKey } from '../api/normalize'
 import type { AdvancedTeamStats, LeaderCategory, TeamStatLine } from '../api/types'
-import { AdvancedGlossary, AdvancedStatsSource } from '../components/AdvancedStatsInfo'
+import { AdvancedGlossary, AdvancedStatsSource, FtnSource } from '../components/AdvancedStatsInfo'
 import { ChevronDownIcon, SparklesIcon } from '../components/icons'
 import { Headshot, TeamLogo } from '../components/TeamLogo'
 import { EmptyState, ErrorState, PageHeader, ScrollX, SegmentedControl, Skeleton } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useHistoryState } from '../hooks/useHistoryState'
-import { advancedSeason, directionFor, formatAdvanced, metricsFor, type AdvancedMetric, type AdvancedSide } from '../lib/advancedStats'
+import {
+  advancedSeason,
+  directionFor,
+  formatAdvanced,
+  hasFtn,
+  metricsFor,
+  type AdvancedGroup,
+  type AdvancedMetric,
+  type AdvancedSide,
+} from '../lib/advancedStats'
 import { localizeNumber } from '../lib/format'
 import { compareValues, rankAmong, type Direction } from '../lib/ranking'
 import { useSettings } from '../lib/settings'
@@ -127,7 +136,10 @@ function LeadersView({ seasonType }: { seasonType: number }) {
 /* ------------------------------------------------------------------ */
 
 type Unit = 'offense' | 'defense'
-type StatKind = 'basic' | 'advanced'
+type StatKind = 'basic' | 'advanced' | 'tendency'
+
+const SIDE: Record<Unit, AdvancedSide> = { offense: 'off', defense: 'def' }
+const GROUP: Record<Exclude<StatKind, 'basic'>, AdvancedGroup> = { advanced: 'efficiency', tendency: 'tendency' }
 
 /** Spalte einer Team-Rangliste – unabhängig davon, woher die Werte kommen */
 interface RankingColumn<Row> {
@@ -201,9 +213,10 @@ const BASIC_COLUMNS: Record<Unit, RankingColumn<TeamStatLine>[]> = {
   defense: DEFENSE.map(basicColumn),
 }
 
-const ADVANCED_COLUMNS: Record<Unit, RankingColumn<AdvancedTeamStats>[]> = {
-  offense: metricsFor('off').map((m) => advancedColumn(m, 'off')),
-  defense: metricsFor('def').map((m) => advancedColumn(m, 'def')),
+/** Erste Spalte einer Ansicht – nach ihr wird beim Wechsel sortiert */
+function firstColumn(kind: StatKind, unit: Unit): string {
+  if (kind === 'basic') return BASIC_COLUMNS[unit][0]!.key
+  return metricsFor(SIDE[unit], GROUP[kind], { ftn: true })[0]!.key
 }
 
 function RankingTable<Row extends { teamId: string }>({
@@ -311,12 +324,14 @@ function BasicRanking({ seasonType, unit, sortKey, onSort }: { seasonType: numbe
 }
 
 function AdvancedRanking({
+  group,
   seasonType,
   season,
   unit,
   sortKey,
   onSort,
 }: {
+  group: AdvancedGroup
   seasonType: number
   season?: number
   unit: Unit
@@ -324,18 +339,29 @@ function AdvancedRanking({
   onSort: (key: string) => void
 }) {
   const { data, error, isPending, refetch } = useAdvancedStats()
+  const stats = advancedSeason(data, seasonType, season)
+  const ftn = hasFtn(stats)
+  const columns = useMemo(() => metricsFor(SIDE[unit], group, { ftn }).map((m) => advancedColumn(m, SIDE[unit])), [group, unit, ftn])
+  const noun = group === 'tendency' ? 'Tendenzen' : 'Advanced Stats'
+
   if (error && !data) {
     if (error instanceof AdvancedStatsError && error.status === 404) {
-      return <EmptyState title="Advanced Stats noch nicht verfügbar">Die Werte werden täglich aus den nflverse-Daten berechnet.</EmptyState>
+      return <EmptyState title={`${noun} noch nicht verfügbar`}>Die Werte werden täglich aus den nflverse-Daten berechnet.</EmptyState>
     }
     return <ErrorState error={error} onRetry={() => void refetch()} />
   }
   if (isPending) return <Skeleton className="h-[32rem] rounded-2xl" />
-  const stats = advancedSeason(data, seasonType, season)
   if (!stats) {
     return (
-      <EmptyState title={seasonType === 3 ? 'Noch keine Advanced Stats für die Playoffs' : `Noch keine Advanced Stats für ${season ?? 'diese Saison'}`}>
+      <EmptyState title={seasonType === 3 ? `Noch keine ${noun} für die Playoffs` : `Noch keine ${noun} für ${season ?? 'diese Saison'}`}>
         nflverse veröffentlicht die Play-by-Play-Daten kurz nach den Spielen, die Werte erscheinen spätestens am nächsten Tag.
+      </EmptyState>
+    )
+  }
+  if (columns.length === 0) {
+    return (
+      <EmptyState title="Noch kein FTN-Charting für diese Saison">
+        Blitz-Quote &amp; Co. stammen aus dem FTN-Charting, das nflverse täglich veröffentlicht – die Werte erscheinen, sobald es vorliegt.
       </EmptyState>
     )
   }
@@ -343,15 +369,22 @@ function AdvancedRanking({
     <div className="space-y-3">
       <RankingTable
         rows={stats.teams}
-        columns={ADVANCED_COLUMNS[unit]}
+        columns={columns}
         sortKey={sortKey}
         onSort={onSort}
-        caption={`Advanced Stats ${unit === 'offense' ? 'Offense' : 'Defense'}`}
+        caption={`${noun} ${unit === 'offense' ? 'Offense' : 'Defense'}`}
       />
-      <p className="px-1 text-xs text-ink-3">
-        <AdvancedStatsSource stats={stats} />
-      </p>
-      <AdvancedGlossary />
+      <div className="space-y-1 px-1 text-xs text-ink-3">
+        <p>
+          <AdvancedStatsSource stats={stats} />
+        </p>
+        {group === 'tendency' && (
+          <p>
+            <FtnSource stats={stats} />
+          </p>
+        )}
+      </div>
+      <AdvancedGlossary groups={[group]} ftn={ftn} />
     </div>
   )
 }
@@ -360,8 +393,6 @@ function TeamStatsView({ seasonType, season }: { seasonType: number; season?: nu
   const [kind, setKind] = useHistoryState<StatKind>('kind', 'basic')
   const [unit, setUnit] = useHistoryState<Unit>('unit', 'offense')
   const [sortKey, setSortKey] = useHistoryState<string>('sort', 'ppg')
-  // Beim Wechsel der Spalten wieder nach der ersten sortieren
-  const firstColumn = (k: StatKind, u: Unit) => (k === 'basic' ? BASIC_COLUMNS : ADVANCED_COLUMNS)[u][0]!.key
 
   return (
     <div>
@@ -371,6 +402,7 @@ function TeamStatsView({ seasonType, season }: { seasonType: number; season?: nu
           value={unit}
           onChange={(v) => {
             setUnit(v)
+            // Beim Wechsel der Spalten wieder nach der ersten sortieren
             setSortKey(firstColumn(kind, v))
           }}
           options={[
@@ -388,6 +420,7 @@ function TeamStatsView({ seasonType, season }: { seasonType: number; season?: nu
           options={[
             { value: 'basic', label: 'Basis' },
             { value: 'advanced', label: 'Advanced', hint: 'EPA, Success Rate & Co.' },
+            { value: 'tendency', label: 'Tendenzen', hint: 'PROE, Play Action, Blitz & Co.' },
           ]}
         />
         <p className="w-full text-xs text-ink-3 sm:ml-auto sm:w-auto">Spaltenkopf antippen zum Sortieren · Rang bezieht sich auf die sortierte Spalte</p>
@@ -395,7 +428,7 @@ function TeamStatsView({ seasonType, season }: { seasonType: number; season?: nu
       {kind === 'basic' ? (
         <BasicRanking seasonType={seasonType} unit={unit} sortKey={sortKey} onSort={setSortKey} />
       ) : (
-        <AdvancedRanking seasonType={seasonType} season={season} unit={unit} sortKey={sortKey} onSort={setSortKey} />
+        <AdvancedRanking group={GROUP[kind]} seasonType={seasonType} season={season} unit={unit} sortKey={sortKey} onSort={setSortKey} />
       )}
     </div>
   )

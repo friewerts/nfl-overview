@@ -15,13 +15,15 @@ Läuft als statische Seite auf GitHub Pages unter **[nfl.fredie.io](https://nfl.
 - **Tabelle** – Divisionen, Conference-Ranking mit Playoff-Linie und Playoff-Bild
   („Wären die Playoffs heute“) inkl. Clinch-Markierungen.
 - **Statistiken** – Spieler-Leader in 16 Kategorien und sortierbare Team-Rankings (Offense/Defense),
-  wahlweise mit Basiswerten oder Advanced Stats: EPA pro Play, Success Rate (gesamt, Pass, Lauf),
-  Explosive Plays, CPOE, Red-Zone-TD-Quote, Sack-Quote und Pass Rate over Expected – mit Glossar.
+  wahlweise mit Basiswerten, Advanced Stats (EPA pro Play, Success Rate gesamt/Pass/Lauf, Explosive Plays,
+  CPOE, Red-Zone-TD-Quote, Sack-Quote) oder Tendenzen: Pass Rate over Expected, Play Action (mit EPA
+  mit/ohne), Motion, Under Center, No Huddle, Screens und RPOs der Offense, Blitz-Quote (mit EPA mit/ohne),
+  Pass-Rusher und Stacked Box der Defense – mit Glossar.
 - **Fantasy** (via Sleeper, erreichbar über Statistiken) – Rankings je Position (QB/RB/WR/TE/K/DEF) für Saison oder einzelne Woche,
   PPR/Half-PPR/Standard, Snap-Anteile, Targets, Waiver-Trends der letzten 24 h und
   Spielerseiten mit Punkte-Verlauf pro Woche, Verletzungsstatus und Depth Chart.
 - **Teams** – alle 32 Teams mit Spielplan/Ergebnissen, Kader (mit Verletzungsstatus), Team-Statistiken
-  mit Liga-Rang (inkl. Effizienz von Offense und Defense) und Team-News.
+  mit Liga-Rang (inkl. Effizienz und Tendenzen von Offense und Defense) und Team-News.
 - **Spieler** – Profil, Saisonwerte mit NFL-Rang, Gamelog und (falls zuordenbar) Fantasy-Bilanz.
 - **News** – aktuelle Meldungen von ESPN.
 - **Lieblingsteam** – wird überall hervorgehoben und erscheint auf der Startseite oben.
@@ -46,6 +48,7 @@ entstehen beim Deployment:
 | Fantasy-Punkte, Rankings, Spieler-Gamelogs, Waiver-Trends | Sleeper (`api.sleeper.app`) |
 | Team-Stammdaten (Namen, Farben, Logos, Divisionen) | einmalig von ESPN, eingebettet in `src/data/teams.json` |
 | Advanced Stats (EPA, Success Rate & Co.) | Play-by-Play-Daten von [nflverse](https://github.com/nflverse/nflverse-data) (EPA-Modell von nflfastR, Lizenz CC BY 4.0), beim Deployment zu `/data/advanced-stats.json` verdichtet |
+| Tendenzen (Play Action, Motion, Blitz & Co.) | FTN-Charting – „[FTN Data](https://ftndata.com) via nflverse“, Lizenz CC BY-SA 4.0 –, beim Deployment mit den Play-by-Play-Daten verknüpft. Die daraus berechneten Tendenzen stehen ebenfalls unter CC BY-SA 4.0. |
 
 Die APIs von ESPN und Sleeper sind **inoffiziell** und nicht bzw. nur teilweise dokumentiert. Sie können sich
 ohne Ankündigung ändern. Zwei Eigenheiten, auf die der Code Rücksicht nimmt:
@@ -60,10 +63,15 @@ ohne Ankündigung ändern. Zwei Eigenheiten, auf die der Code Rücksicht nimmt:
 
 Die Play-by-Play-Daten von nflverse sind zu groß für den Browser (bis zu 20 MB pro Saison, gepackt) und
 haben keine CORS-Header. `scripts/update-advanced-stats.mjs` lädt sie deshalb beim Deployment, wertet sie
-im Stream aus und schreibt die Kennzahlen aller Teams (rund 15 KB) nach `public/data/advanced-stats.json`
+im Stream aus und schreibt die Kennzahlen aller Teams (rund 25 KB) nach `public/data/advanced-stats.json`
 (Regular Season und Playoffs getrennt, Offense und Defense). Die Definitionen folgen den üblichen
 nflfastR-Konventionen: Dropbacks (inkl. Sacks und Scrambles) und Läufe, ohne Kneels, Spikes und
 Two-Point-Versuche; Success = EPA > 0.
+
+Für die Tendenzen lädt das Skript zusätzlich das FTN-Charting der Saison (rund 6 MB CSV) und verknüpft es
+über Spiel- und Play-ID mit denselben Plays. Unplausible Einträge – etwa 56 Pass-Rusher – werden verworfen.
+Fehlt das Charting oder scheitert der Download auch im zweiten Anlauf, erscheinen die übrigen Werte
+trotzdem, nur ohne Tendenzen; die App blendet sie dann mit einem Hinweis aus.
 
 In der Saison (September bis Februar) baut der Workflow die Seite zusätzlich täglich um 11:17 UTC neu –
 nflverse aktualisiert die Daten gegen 9–10 Uhr UTC. Klappt der Download nicht, übernimmt das Skript die
@@ -139,5 +147,5 @@ Besuch übernimmt der Service Worker die Navigation.
 
 ## Hinweise
 
-Kein offizielles Angebot der NFL, von ESPN, Sleeper oder nflverse. Team-Namen und Logos sind Marken ihrer
+Kein offizielles Angebot der NFL, von ESPN, Sleeper, nflverse oder FTN. Team-Namen und Logos sind Marken ihrer
 jeweiligen Inhaber; die Logos werden direkt vom ESPN-CDN geladen. Das App-Icon ist ein eigenes Motiv.
