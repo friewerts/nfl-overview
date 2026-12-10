@@ -115,6 +115,8 @@ function play(overrides) {
     season: '2026',
     season_type: 'REG',
     week: '1',
+    away_team: 'LV',
+    home_team: 'KC',
     posteam: 'KC',
     defteam: 'LV',
     play_type: 'pass',
@@ -463,6 +465,22 @@ describe('createNgsIndex', () => {
     expect(index.timeToThrow('2', '13')).toBeUndefined()
     expect([...index.unknownTeams]).toEqual(['XYZ'])
   })
+
+  it('liefert die Time to Throw einer Woche – den Super Bowl führt NGS eine Woche später', () => {
+    const index = ngsIndex([
+      // zwei Quarterbacks in Woche 1
+      { week: '1', avg_time_to_throw: '2.5', attempts: '30' },
+      { week: '1', avg_time_to_throw: '3.0', attempts: '10' },
+      { season_type: 'POST', week: '21', avg_time_to_throw: '2.6', attempts: '30' },
+      { season_type: 'POST', week: '23', avg_time_to_throw: '2.9', attempts: '35' },
+    ])
+    expect(index.timeToThrowInWeek('2', 1, '12')).toBeCloseTo(2.625, 6)
+    expect(index.timeToThrowInWeek('2', 2, '12')).toBeUndefined()
+    expect(index.timeToThrowInWeek('3', 21, '12')).toBe(2.6)
+    // Super Bowl: Woche 22 im Play-by-Play, 23 bei NGS
+    expect(index.timeToThrowInWeek('3', 22, '12')).toBe(2.9)
+    expect(index.timeToThrowInWeek('2', 22, '12')).toBeUndefined()
+  })
 })
 
 describe('createAggregator mit Pressures und Time to Throw', () => {
@@ -513,5 +531,90 @@ describe('createAggregator mit Pressures und Time to Throw', () => {
     expect(kc.off.timeToThrow).toBe(2.75)
     expect(lv.off.timeToThrow).toBeNull()
     expect(kc.def).not.toHaveProperty('timeToThrow')
+  })
+})
+
+describe('createAggregator pro Spiel', () => {
+  const ftn = ftnIndex([
+    // KC: Play Action mit Motion gegen Blitz; LV: Dropback ohne Blitz
+    { nflverse_play_id: '1', is_play_action: 'TRUE', is_motion: 'TRUE', n_blitzers: '2', n_pass_rushers: '6' },
+    { nflverse_play_id: '2' },
+    { nflverse_play_id: '3' },
+  ])
+  const pfr = pressureIndex([{ times_pressured: '1', times_sacked: '0' }])
+  const ngs = ngsIndex([
+    { week: '1', avg_time_to_throw: '2.75', attempts: '30' },
+    { week: '2', avg_time_to_throw: '3.1', attempts: '20' },
+  ])
+  const neutral = { down: '1', xpass: '0.6' }
+  const plays = [
+    // Woche 1, LV @ KC: KC mit zwei Dropbacks und einem Lauf in der Red Zone (TD-Drive)
+    play({ play_id: '1', pass: '1', epa: '0.8', yards_gained: '22', cpoe: '20', ...neutral }),
+    play({ play_id: '2', pass: '1', epa: '-0.4', ...neutral }),
+    play({ play_id: '4', play_type: 'run', rush: '1', epa: '0.2', yardline_100: '5', fixed_drive: '2', fixed_drive_result: 'Touchdown' }),
+    // LV: ein Dropback
+    play({ play_id: '3', posteam: 'LV', defteam: 'KC', pass: '1', epa: '0.1' }),
+    // Woche 2, KC @ WSH: zehn neutrale Pässe von KC – genug für PROE
+    ...Array.from({ length: 10 }, (_, i) =>
+      play({ game_id: '2026_02_KC_WSH', week: '2', away_team: 'KC', home_team: 'WSH', defteam: 'WSH', play_id: String(i + 1), pass: '1', epa: '0.1', ...neutral }),
+    ),
+    play({ game_id: '2026_02_KC_WSH', week: '2', away_team: 'KC', home_team: 'WSH', posteam: 'WSH', defteam: 'KC', play_type: 'run', rush: '1', epa: '0' }),
+    // Spiel mit unbekanntem Heimteam: ohne Werte pro Spiel
+    play({ game_id: '2026_03_KC_XYZ', week: '3', away_team: 'KC', home_team: 'XYZ', defteam: 'LV', pass: '1', epa: '0.3' }),
+  ]
+
+  function games(sources) {
+    const aggregator = createAggregator(resolve, sources)
+    for (const p of plays) aggregator.add(p)
+    return aggregator.gameResult({ season: 2026, generatedAt: 'jetzt', ftnUpdatedAt: 'a', pfrUpdatedAt: 'b', ngsUpdatedAt: 'c' })
+  }
+  const data = games({ ftn, pfr, ngs })
+
+  it('legt die Spiele unter Saisonteil, Gast- und Heimteam ab', () => {
+    expect(data).toMatchObject({ version: 1, season: 2026, generatedAt: 'jetzt' })
+    expect(data.pfr).toEqual({ source: 'Pro Football Reference via nflverse', updatedAt: 'b' })
+    expect(Object.keys(data.games)).toEqual(['2-13-12', '2-12-28'])
+    expect(data.games['2-13-12']).toMatchObject({ id: '2026_01_LV_KC', week: 1, away: { team: '13' }, home: { team: '12' } })
+  })
+
+  it('berechnet die Offense eines Spiels und von der Defense nur die Blitz-Quote', () => {
+    const { home, away } = data.games['2-13-12']
+    expect(home.off).toEqual({
+      plays: 3,
+      epa: 0.2,
+      sr: 0.6667,
+      dropbacks: 2,
+      passEpa: 0.2,
+      rushes: 1,
+      rushEpa: 0.2,
+      explosive: 0.3333,
+      cpoe: 0.2,
+      rzDrives: 1,
+      rzTd: 1,
+      // nur zwei neutrale Plays
+      proe: null,
+      pressureRate: 0.5,
+      paRate: 0.5,
+      motionRate: 0.5,
+      timeToThrow: 2.75,
+    })
+    expect(away.def).toEqual({ blitzRate: 0.5 })
+    expect(home.def).toEqual({ blitzRate: 0 })
+    expect(away.off).toMatchObject({ plays: 1, epa: 0.1, pressureRate: null, timeToThrow: null })
+  })
+
+  it('rechnet PROE ab zehn neutralen Plays und die Time to Throw der Spielwoche', () => {
+    const kc = data.games['2-12-28'].away.off
+    expect(kc.proe).toBe(0.4)
+    expect(kc.timeToThrow).toBe(3.1)
+  })
+
+  it('lässt Werte aus Zusatzquellen ohne die Quellen weg', () => {
+    const plain = games({})
+    expect(plain).not.toHaveProperty('ftn')
+    expect(plain).not.toHaveProperty('ngs')
+    expect(Object.keys(plain.games['2-13-12'].home.off)).not.toContain('pressureRate')
+    expect(plain.games['2-13-12'].home.off).not.toHaveProperty('timeToThrow')
+    expect(plain.games['2-13-12'].home.def).toEqual({})
   })
 })

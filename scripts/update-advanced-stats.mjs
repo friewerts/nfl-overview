@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Berechnet Advanced Stats (EPA, Success Rate & Co.) aller Teams aus den
- * Play-by-Play-Daten von nflverse und schreibt sie nach public/data/advanced-stats.json.
+ * Play-by-Play-Daten von nflverse und schreibt sie nach public/data/advanced-stats.json,
+ * die Werte pro Spiel (für die Spielseite) nach public/data/game-stats.json.
  * Dazu kommen – ebenfalls von nflverse, täglich aktualisiert – Tendenzen (Play Action,
  * Motion, Blitz …) aus dem FTN-Charting, Pressures aus den Advanced Stats von Pro Football
  * Reference und die Time to Throw aus den NFL Next Gen Stats.
@@ -25,6 +26,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import {
   FORMAT_VERSION,
+  GAME_FORMAT_VERSION,
   createAggregator,
   createFtnIndex,
   createNgsIndex,
@@ -35,6 +37,7 @@ import {
 } from './lib/advanced-stats.mjs'
 
 const OUT = fileURLToPath(new URL('../public/data/advanced-stats.json', import.meta.url))
+const GAMES_OUT = fileURLToPath(new URL('../public/data/game-stats.json', import.meta.url))
 const TEAMS = fileURLToPath(new URL('../src/data/teams.json', import.meta.url))
 const CNAME = fileURLToPath(new URL('../public/CNAME', import.meta.url))
 const RELEASES = 'https://github.com/nflverse/nflverse-data/releases/download'
@@ -127,14 +130,15 @@ async function buildSeason(season, resolveTeam) {
   if (foreign.length > 0) throw new Error(`Datei enthält fremde Saisons: ${foreign.join(', ')}`)
   if (aggregator.plays === 0) throw new NotPublishedError(`Saison ${season} enthält noch keine Plays`)
 
-  const data = aggregator.result({
+  const meta = {
     season,
     generatedAt: new Date().toISOString(),
     sourceUpdatedAt: lastModified(res),
     ftnUpdatedAt: ftn?.updatedAt,
     pfrUpdatedAt: pfr?.updatedAt,
     ngsUpdatedAt: ngs?.updatedAt,
-  })
+  }
+  const data = aggregator.result(meta)
   const total = (key) => Object.values(data.seasonTypes).reduce((sum, entry) => sum + (entry[key] ?? 0), 0)
   if (ftn && ftn.index.size > 0 && total('ftnGames') === 0) {
     warn(`FTN-Charting ${season} passt zu keinem Spiel – Verknüpfung über Spiel- und Play-ID prüfen`)
@@ -145,17 +149,21 @@ async function buildSeason(season, resolveTeam) {
   if (ngs && ngs.index.unknownTeams.size > 0) {
     warn(`Unbekannte Team-Kürzel in den Next Gen Stats ignoriert: ${[...ngs.index.unknownTeams].join(', ')}`)
   }
-  return data
+  const games = aggregator.gameResult(meta)
+  const gameCount = Object.keys(games.games).length
+  const expected = total('games')
+  if (gameCount < expected) warn(`Nur ${gameCount} von ${expected} Spielen mit Werten pro Spiel – Heim-/Gastteam prüfen`)
+  return { data, games }
 }
 
 /** Fallback: die aktuell veröffentlichte Datei der Seite übernehmen. */
-async function fetchPublished() {
+async function fetchPublished(file, version) {
   const host = (await readFile(CNAME, 'utf8')).trim()
-  const url = `https://${host}/data/advanced-stats.json`
+  const url = `https://${host}/data/${file}`
   const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
   if (!res.ok) throw new Error(`HTTP ${res.status} von ${url}`)
   const data = await res.json()
-  if (data?.version !== FORMAT_VERSION) throw new Error(`unbekanntes Format (Version ${data?.version})`)
+  if (data?.version !== version) throw new Error(`unbekanntes Format (Version ${data?.version})`)
   return data
 }
 
@@ -185,9 +193,10 @@ const resolveTeam = createTeamResolver(JSON.parse(await readFile(TEAMS, 'utf8'))
 const seasons = values.season ? [Number(values.season)] : [currentSeason(), currentSeason() - 1]
 
 let data
+let games
 for (const season of seasons) {
   try {
-    data = await buildSeason(season, resolveTeam)
+    ;({ data, games } = await buildSeason(season, resolveTeam))
     break
   } catch (error) {
     if (error instanceof NotPublishedError) {
@@ -201,10 +210,15 @@ for (const season of seasons) {
 
 if (!data) {
   try {
-    data = await fetchPublished()
+    data = await fetchPublished('advanced-stats.json', FORMAT_VERSION)
     warn(`Übernehme die zuletzt veröffentlichten Advanced Stats (Stand ${data.generatedAt}).`)
   } catch (error) {
     warn(`Keine Advanced Stats verfügbar – die App blendet sie aus (${error.message}).`)
+  }
+  try {
+    games = await fetchPublished('game-stats.json', GAME_FORMAT_VERSION)
+  } catch (error) {
+    warn(`Keine Werte pro Spiel verfügbar – die Spielseite blendet sie aus (${error.message}).`)
   }
 }
 
@@ -212,4 +226,9 @@ if (data) {
   await mkdir(dirname(OUT), { recursive: true })
   await writeFile(OUT, `${JSON.stringify(data)}\n`)
   logSummary(data)
+}
+if (games) {
+  await mkdir(dirname(GAMES_OUT), { recursive: true })
+  await writeFile(GAMES_OUT, `${JSON.stringify(games)}\n`)
+  console.log(`✔ Werte pro Spiel → ${GAMES_OUT}: ${Object.keys(games.games).length} Spiele`)
 }

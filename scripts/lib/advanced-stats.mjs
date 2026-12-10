@@ -43,10 +43,18 @@
  *
  * Time to Throw (NGS, nur Offense): Sekunden vom Snap bis zum Wurf, gemittelt über die
  * Wochenwerte der Quarterbacks (NGS führt sie ab 15 Pässen) und nach Pässen gewichtet.
+ *
+ * Pro Spiel (für die Spielseite) gelten dieselben Definitionen, nur über die Plays eines
+ * Spiels: je Team die Werte der Offense und die Blitz-Quote der Defense – alles andere
+ * zur Defense steht schon bei der Offense des Gegners. PROE erst ab 10 neutralen Plays,
+ * die Time to Throw aus der NGS-Woche des Spiels.
  */
 
 /** Version des JSON-Formats – die App liest nur diese */
 export const FORMAT_VERSION = 1
+
+/** Version des JSON-Formats der Werte pro Spiel */
+export const GAME_FORMAT_VERSION = 1
 
 /** nflverse `season_type` → Saisonteil wie bei ESPN (2 = Regular Season, 3 = Playoffs) */
 const SEASON_TYPES = { REG: '2', POST: '3' }
@@ -61,6 +69,8 @@ export const COLUMNS = [
   'season',
   'season_type',
   'week',
+  'home_team',
+  'away_team',
   'posteam',
   'defteam',
   'play_type',
@@ -352,13 +362,28 @@ export function createPressureIndex() {
 /** Spalten der Next Gen Stats zum Passspiel (pro QB und Woche), die die Auswertung liest */
 export const NGS_COLUMNS = ['season', 'season_type', 'week', 'team_abbr', 'avg_time_to_throw', 'attempts']
 
+/** Woche des Super Bowls im Play-by-Play (seit 2021) – NGS zählt die Pro-Bowl-Woche mit und führt ihn eine Woche später */
+const SUPER_BOWL_WEEK = 22
+
+/** Gewichtete Summe der Time to Throw für einen Schlüssel */
+function addTimeToThrow(map, key, seconds, attempts) {
+  let entry = map.get(key)
+  if (!entry) {
+    entry = { seconds: 0, attempts: 0 }
+    map.set(key, entry)
+  }
+  entry.seconds += seconds * attempts
+  entry.attempts += attempts
+}
+
 /**
  * Liest die Next Gen Stats (alle Saisons, pro QB und Woche) und sammelt die Time to Throw
- * einer Saison je Saisonteil und Team, gewichtet nach Passversuchen. Woche 0 enthält die
- * Saisonwerte und zählt nicht.
+ * einer Saison je Saisonteil und Team sowie je Woche (= Spiel), gewichtet nach
+ * Passversuchen. Woche 0 enthält die Saisonwerte und zählt nicht.
  */
 export function createNgsIndex(resolveTeam, season) {
   const teams = new Map()
+  const weeks = new Map()
   const unknownTeams = new Set()
   const parser = createColumnParser(NGS_COLUMNS, 'Next-Gen-Stats-CSV', (row) => {
     if (num(row.season) !== season) return
@@ -372,14 +397,8 @@ export function createNgsIndex(resolveTeam, season) {
       unknownTeams.add(row.team_abbr)
       return
     }
-    const key = `${seasonType}|${teamId}`
-    let entry = teams.get(key)
-    if (!entry) {
-      entry = { seconds: 0, attempts: 0 }
-      teams.set(key, entry)
-    }
-    entry.seconds += seconds * attempts
-    entry.attempts += attempts
+    addTimeToThrow(teams, `${seasonType}|${teamId}`, seconds, attempts)
+    addTimeToThrow(weeks, `${seasonType}|${week}|${teamId}`, seconds, attempts)
   })
   return {
     push: (chunk) => parser.push(chunk),
@@ -388,6 +407,15 @@ export function createNgsIndex(resolveTeam, season) {
     timeToThrow(seasonType, teamId) {
       const entry = teams.get(`${seasonType}|${teamId}`)
       return entry ? entry.seconds / entry.attempts : undefined
+    },
+    /** Time to Throw eines Teams in einer Woche des Play-by-Play, also in einem Spiel */
+    timeToThrowInWeek(seasonType, week, teamId) {
+      const candidates = seasonType === '3' && week === SUPER_BOWL_WEEK ? [week + 1, week] : [week]
+      for (const candidate of candidates) {
+        const entry = weeks.get(`${seasonType}|${candidate}|${teamId}`)
+        if (entry) return entry.seconds / entry.attempts
+      }
+      return undefined
     },
     /** NGS-Kürzel ohne ESPN-Gegenstück (sollte leer bleiben) */
     unknownTeams,
@@ -624,8 +652,46 @@ function summarize(side, { offense, withFtn, withPfr }) {
   return stats
 }
 
+/** Kennzahlen pro Spiel: die Offense eines Teams … */
+const GAME_OFFENSE_KEYS = [
+  'plays',
+  'epa',
+  'sr',
+  'dropbacks',
+  'passEpa',
+  'rushes',
+  'rushEpa',
+  'explosive',
+  'cpoe',
+  'rzDrives',
+  'rzTd',
+  'proe',
+  'pressureRate',
+  'paRate',
+  'motionRate',
+]
+/** … und von der Defense nur, was nicht schon bei der Offense des Gegners steht */
+const GAME_DEFENSE_KEYS = ['blitzRate']
+/** PROE eines Spiels erst ab so vielen neutralen Plays – sonst zu zufällig */
+const MIN_GAME_NEUTRAL_PLAYS = 10
+
+function pick(stats, keys) {
+  const picked = {}
+  for (const key of keys) if (key in stats) picked[key] = stats[key]
+  return picked
+}
+
+/** Quellenangaben der Zusatzquellen – gleich in beiden Dateien */
+function sourceInfo({ ftn, pfr, ngs, ftnUpdatedAt, pfrUpdatedAt, ngsUpdatedAt }) {
+  return {
+    ...(ftn && { ftn: { source: 'FTN Data via nflverse', license: 'CC BY-SA 4.0', updatedAt: ftnUpdatedAt ?? null } }),
+    ...(pfr && { pfr: { source: 'Pro Football Reference via nflverse', updatedAt: pfrUpdatedAt ?? null } }),
+    ...(ngs && { ngs: { source: 'NFL Next Gen Stats via nflverse', updatedAt: ngsUpdatedAt ?? null } }),
+  }
+}
+
 /**
- * Sammelt Plays und fasst sie pro Saisonteil und Team zusammen.
+ * Sammelt Plays und fasst sie pro Saisonteil und Team zusammen – und pro Spiel.
  * `resolveTeam` übersetzt nflverse-Kürzel in ESPN-Team-IDs. Optional kommen dazu:
  * `ftn` ({@link createFtnIndex}) für die Tendenzen, `pfr` ({@link createPressureIndex})
  * für die Pressures und `ngs` ({@link createNgsIndex}) für die Time to Throw.
@@ -635,6 +701,8 @@ export function createAggregator(resolveTeam, { ftn, pfr, ngs } = {}) {
   const seasonTypes = new Map()
   const unknownTeams = new Set()
   const seasons = new Set()
+  /** nflverse-Spiel-ID → { seasonType, week, awayId, homeId, teams: Map<teamId, { off, def }> } */
+  const games = new Map()
   /** Team-Spiele, deren Pressures schon gezählt sind */
   const pressureCounted = new Set()
   let plays = 0
@@ -644,6 +712,14 @@ export function createAggregator(resolveTeam, { ftn, pfr, ngs } = {}) {
     if (!t) {
       t = { games: new Set(), off: createSide(), def: createSide() }
       entry.teams.set(id, t)
+    }
+    return t
+  }
+  const gameTeam = (game, id) => {
+    let t = game.teams.get(id)
+    if (!t) {
+      t = { off: createSide(), def: createSide() }
+      game.teams.set(id, t)
     }
     return t
   }
@@ -675,6 +751,15 @@ export function createAggregator(resolveTeam, { ftn, pfr, ngs } = {}) {
       const defense = team(entry, defenseId)
       offense.games.add(play.game_id)
       defense.games.add(play.game_id)
+
+      let game = games.get(play.game_id)
+      if (!game) {
+        game = { seasonType, week, awayId: resolveTeam(play.away_team), homeId: resolveTeam(play.home_team), teams: new Map() }
+        games.set(play.game_id, game)
+      }
+      const gameOffense = gameTeam(game, offenseId)
+      const gameDefense = gameTeam(game, defenseId)
+
       const chart = ftn?.get(play.game_id, play.play_id)
       if (chart) entry.ftnGames.add(play.game_id)
       // Pressures gibt es pro Team-Spiel: einmal zählen, für die Offense und die Defense des Gegners
@@ -684,7 +769,7 @@ export function createAggregator(resolveTeam, { ftn, pfr, ngs } = {}) {
         const teamGame = `${play.game_id}|${play.posteam}`
         if (!pressureCounted.has(teamGame)) {
           pressureCounted.add(teamGame)
-          for (const side of [offense.off, defense.def]) {
+          for (const side of [offense.off, defense.def, gameOffense.off, gameDefense.def]) {
             side.pressured += pressure.pressured
             side.pressureSacks += pressure.sacked
           }
@@ -692,6 +777,8 @@ export function createAggregator(resolveTeam, { ftn, pfr, ngs } = {}) {
       }
       addPlay(offense.off, play, chart, Boolean(pressure))
       addPlay(defense.def, play, chart, Boolean(pressure))
+      addPlay(gameOffense.off, play, chart, Boolean(pressure))
+      addPlay(gameDefense.def, play, chart, Boolean(pressure))
     },
 
     /** nflverse-Kürzel ohne ESPN-Gegenstück (sollte leer bleiben) */
@@ -734,10 +821,44 @@ export function createAggregator(resolveTeam, { ftn, pfr, ngs } = {}) {
         season,
         generatedAt,
         sourceUpdatedAt: sourceUpdatedAt ?? null,
-        ...(withFtn && { ftn: { source: 'FTN Data via nflverse', license: 'CC BY-SA 4.0', updatedAt: ftnUpdatedAt ?? null } }),
-        ...(withPfr && { pfr: { source: 'Pro Football Reference via nflverse', updatedAt: pfrUpdatedAt ?? null } }),
-        ...(ngs && { ngs: { source: 'NFL Next Gen Stats via nflverse', updatedAt: ngsUpdatedAt ?? null } }),
+        ...sourceInfo({ ftn, pfr, ngs, ftnUpdatedAt, pfrUpdatedAt, ngsUpdatedAt }),
         seasonTypes: output,
+      }
+    },
+
+    /**
+     * Werte pro Spiel für die Spielseite. Schlüssel: Saisonteil, Gast- und Heimteam
+     * (ESPN-IDs), z. B. "2-6-26" – ein Duell mit demselben Heimteam gibt es pro
+     * Saisonteil nur einmal, und so findet die App das Spiel ohne Wochen-Umrechnung.
+     */
+    gameResult({ season, generatedAt, sourceUpdatedAt, ftnUpdatedAt, pfrUpdatedAt, ngsUpdatedAt }) {
+      const options = { offense: true, withFtn: Boolean(ftn), withPfr: Boolean(pfr) }
+      const output = {}
+      for (const [gameId, game] of [...games].sort(([a], [b]) => a.localeCompare(b))) {
+        const sideOf = (teamId) => {
+          const t = game.teams.get(teamId)
+          if (!t) return undefined
+          const off = pick(summarize(t.off, options), GAME_OFFENSE_KEYS)
+          if (t.off.neutralPlays < MIN_GAME_NEUTRAL_PLAYS) off.proe = null
+          if (ngs) {
+            const seconds = ngs.timeToThrowInWeek(game.seasonType, game.week, teamId)
+            off.timeToThrow = seconds === undefined ? null : round(seconds)
+          }
+          return { team: teamId, off, def: pick(summarize(t.def, { ...options, offense: false }), GAME_DEFENSE_KEYS) }
+        }
+        const away = game.awayId && sideOf(game.awayId)
+        const home = game.homeId && sideOf(game.homeId)
+        if (!away || !home) continue
+        output[`${game.seasonType}-${game.awayId}-${game.homeId}`] = { id: gameId, week: game.week, away, home }
+      }
+      return {
+        version: GAME_FORMAT_VERSION,
+        source: 'nflverse play-by-play (nflfastR)',
+        season,
+        generatedAt,
+        sourceUpdatedAt: sourceUpdatedAt ?? null,
+        ...sourceInfo({ ftn, pfr, ngs, ftnUpdatedAt, pfrUpdatedAt, ngsUpdatedAt }),
+        games: output,
       }
     },
   }

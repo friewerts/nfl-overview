@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AdvancedSeasonStats, AdvancedStats, AdvancedTeamStats } from '../api/types'
+import type { AdvancedGameStats, AdvancedSeasonStats, AdvancedStats, AdvancedTeamStats, Game, GameAdvancedStats } from '../api/types'
 import {
   ADVANCED_METRICS,
   advancedAsOf,
@@ -7,6 +7,9 @@ import {
   advancedSeason,
   directionFor,
   formatAdvanced,
+  gameAdvanced,
+  gameMetricRows,
+  gameSourceUsed,
   metricsFor,
   sourceUsed,
 } from './advancedStats'
@@ -127,5 +130,50 @@ describe('Advanced-Stats-Katalog', () => {
     expect(advancedSeason(data, 3, 2026)).toBeUndefined()
     expect(advancedAsOf(data.seasonTypes[0]!)).toBe('Regular Season bis Woche 13')
     expect(advancedAsOf({ ...data.seasonTypes[0]!, seasonType: 3 })).toBe('Playoffs')
+  })
+})
+
+describe('Advanced Stats pro Spiel', () => {
+  const base = { plays: 60, dropbacks: 35, rushes: 25, rzDrives: 0 }
+  const stats: GameAdvancedStats = {
+    id: '2026_01_LV_KC',
+    away: { teamId: '13', off: { ...base, epa: -0.05, sr: 0.41, rzDrives: 3, rzTd: 0.3333, pressureRate: 0.35, proe: 0.04 }, def: { blitzRate: 0.31 } },
+    home: { teamId: '12', off: { ...base, epa: 0.21, sr: 0.41, pressureRate: 0.22, proe: -0.02 }, def: {} },
+  }
+  const game = (overrides: Partial<Game>) =>
+    ({ season: 2026, seasonType: 2, away: { team: { id: '13' } }, home: { team: { id: '12' } }, ...overrides }) as Game
+
+  it('findet das Spiel über Saisonteil, Gast- und Heimteam – nur in derselben Saison', () => {
+    const data: AdvancedGameStats = { season: 2026, games: { '2-13-12': stats } }
+    expect(gameAdvanced(data, game({}))).toBe(stats)
+    expect(gameAdvanced(data, game({ seasonType: 3 }))).toBeUndefined()
+    expect(gameAdvanced(data, game({ season: 2025 }))).toBeUndefined()
+    expect(gameAdvanced(undefined, game({}))).toBeUndefined()
+  })
+
+  it('markiert den besseren Wert und lässt Kennzahlen ohne Werte weg', () => {
+    const rows = gameMetricRows(stats, 'efficiency')
+    expect(rows.map((r) => r.metric.key)).toEqual(['epa', 'sr', 'rzTd', 'pressureRate'])
+    expect(rows[0]).toMatchObject({ label: 'EPA pro Play', away: '−0,05', home: '+0,21', better: 'home' })
+    // Gleichstand: keiner besser
+    expect(rows[1]!.better).toBeUndefined()
+    // Red Zone als TDs/Drives
+    expect(rows[2]).toMatchObject({ label: 'Red-Zone-TDs', away: '1/3', home: '0/0', better: undefined })
+    // weniger Druck auf den eigenen QB ist besser
+    expect(rows[3]).toMatchObject({ away: '35,0 %', home: '22,0 %', better: 'home' })
+  })
+
+  it('zeigt die Spielweise ohne Wertung, die Blitz-Quote als Defense-Wert', () => {
+    const rows = gameMetricRows(stats, 'tendency')
+    expect(rows.map((r) => [r.label, r.away, r.home, r.better])).toEqual([
+      ['Pass Rate over Expected', '+4,0 %', '−2,0 %', undefined],
+      ['Blitz-Quote (Defense)', '31,0 %', '–', undefined],
+    ])
+  })
+
+  it('erkennt die Zusatzquellen eines Spiels', () => {
+    expect(gameSourceUsed(stats, 'pfr')).toBe(true)
+    expect(gameSourceUsed(stats, 'ftn')).toBe(true)
+    expect(gameSourceUsed(stats, 'ngs')).toBe(false)
   })
 })

@@ -10,7 +10,8 @@ Läuft als statische Seite auf GitHub Pages unter **[nfl.fredie.io](https://nfl.
   Viertel/Uhr, Ballbesitz und Red Zone, Anstoßzeiten in deiner Zeitzone, TV und Quoten, spielfreie Teams.
   Während laufender Spiele aktualisiert sich alles automatisch (alle 15 s, nur bei sichtbarem Tab).
 - **Spieldetails** – Linescore, Live-Situation mit Spielfeld-Grafik, Siegwahrscheinlichkeit im Verlauf,
-  Scoring-Summary, Top-Spieler, Team-Statistiken im Vergleich, kompletter Boxscore, Drives,
+  Scoring-Summary, Top-Spieler, Team-Statistiken im Vergleich (ab dem Tag nach dem Spiel auch EPA,
+  Success Rate, Pressures und Tendenzen), kompletter Boxscore, Drives,
   Fantasy-Top-Performer, vor dem Spiel Quote, Wetter und Verletzungsliste.
 - **Tabelle** – Divisionen, Conference-Ranking mit Playoff-Linie und Playoff-Bild
   („Wären die Playoffs heute“) inkl. Clinch-Markierungen.
@@ -47,7 +48,7 @@ entstehen beim Deployment:
 | Spiele, Live-Daten, Tabellen, Statistiken, Kader, Spieler, News | ESPN (`site.api.espn.com`, `site.web.api.espn.com`) |
 | Fantasy-Punkte, Rankings, Spieler-Gamelogs, Waiver-Trends | Sleeper (`api.sleeper.app`) |
 | Team-Stammdaten (Namen, Farben, Logos, Divisionen) | einmalig von ESPN, eingebettet in `src/data/teams.json` |
-| Advanced Stats (EPA, Success Rate & Co.) | Play-by-Play-Daten von [nflverse](https://github.com/nflverse/nflverse-data) (EPA-Modell von nflfastR, Lizenz CC BY 4.0), beim Deployment zu `/data/advanced-stats.json` verdichtet |
+| Advanced Stats (EPA, Success Rate & Co.) | Play-by-Play-Daten von [nflverse](https://github.com/nflverse/nflverse-data) (EPA-Modell von nflfastR, Lizenz CC BY 4.0), beim Deployment zu `/data/advanced-stats.json` (Saison) und `/data/game-stats.json` (pro Spiel) verdichtet |
 | Tendenzen (Play Action, Motion, Blitz & Co.) | FTN-Charting – „[FTN Data](https://ftndata.com) via nflverse“, Lizenz CC BY-SA 4.0 –, beim Deployment mit den Play-by-Play-Daten verknüpft. Die daraus berechneten Tendenzen stehen ebenfalls unter CC BY-SA 4.0. |
 | Pressures (Pressure-Quote, Sacks pro Pressure) | Passing-Statistiken pro Spiel von [Pro Football Reference](https://www.pro-football-reference.com) via nflverse (`pfr_advstats`) |
 | Time to Throw | [NFL Next Gen Stats](https://nextgenstats.nfl.com) via nflverse (`nextgen_stats`) |
@@ -84,6 +85,14 @@ nicht: Die Pressures pro Play veröffentlicht nflverse erst nach der Saison. Bei
 nflverse zu anderen Zeiten als das Play-by-Play, das jüngste Spiel kann dort einen Tag später auftauchen. Die
 Pressure-Quote zählt deshalb nur Spiele mit Daten von Pro Football Reference, und die Quellenzeile der App
 nennt, wie viele das sind. Fehlt eine der beiden Quellen ganz, fehlen nur ihre Spalten, wie beim FTN-Charting.
+
+Aus denselben Plays entsteht `public/data/game-stats.json` mit den Werten jedes Spiels (zur Mitte der Saison
+rund 126 KB, gepackt 23 KB; am Saisonende etwa 185 KB). Die Spielseite zeigt sie im Tab „Team-Stats“ über
+dem Boxscore. Schlüssel ist `Spieltyp-Auswärtsteam-Heimteam` mit ESPN-IDs – eindeutig, weil sich zwei Teams
+pro Spieltyp höchstens einmal mit demselben Heimteam treffen, und unabhängig von Spielort und Woche. Die
+Pass-Rate über Erwartung erscheint erst ab 10 neutralen Plays, Time to Throw nur, wenn Next Gen Stats einen
+Quarterback mit mindestens 15 Pässen führt. Live gibt es die Werte nicht: Sie erscheinen mit dem nächsten
+täglichen Build, Pressures und Time to Throw manchmal einen Tag später.
 
 In der Saison (September bis Februar) baut der Workflow die Seite zusätzlich täglich um 11:17 UTC neu –
 nflverse aktualisiert die Daten gegen 9–10 Uhr UTC. Klappt der Download nicht, übernimmt das Skript die

@@ -1,5 +1,6 @@
 import { useParams } from 'react-router'
 import { useGameSummary } from '../api/queries'
+import { GameAdvanced } from '../components/game/GameAdvanced'
 import { GameFantasy } from '../components/game/GameFantasy'
 import { Drives, GameInfo, GameLeaders, Injuries, PlayerStats, ScoringPlays, TeamStatsComparison } from '../components/game/GameDetails'
 import { GameHero } from '../components/game/GameHero'
@@ -97,7 +98,15 @@ export default function GamePage() {
                     <GameInfo summary={data} />
                   </div>
                 )}
-                {tab === 'team' && <TeamStatsComparison summary={data} />}
+                {tab === 'team' && (
+                  <div className="space-y-6">
+                    <GameAdvanced game={game} />
+                    <section>
+                      <SectionTitle>Box Score</SectionTitle>
+                      <TeamStatsComparison summary={data} />
+                    </section>
+                  </div>
+                )}
                 {tab === 'players' && <PlayerStats summary={data} />}
                 {tab === 'drives' && <Drives drives={data.drives} game={game} />}
                 {tab === 'fantasy' && <GameFantasy game={game} />}

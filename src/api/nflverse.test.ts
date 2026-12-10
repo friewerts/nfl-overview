@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeAdvancedStats } from './nflverse'
+import { normalizeAdvancedStats, normalizeGameAdvancedStats } from './nflverse'
 import raw from './__fixtures__/advanced-stats.json'
 
 describe('normalizeAdvancedStats', () => {
@@ -66,5 +66,39 @@ describe('normalizeAdvancedStats', () => {
   it('lehnt ein fremdes Format ab', () => {
     expect(() => normalizeAdvancedStats({ version: 2 })).toThrow(/Unbekanntes Format/)
     expect(() => normalizeAdvancedStats('<!doctype html>')).toThrow(/Unbekanntes Format/)
+  })
+})
+
+describe('normalizeGameAdvancedStats', () => {
+  const raw = {
+    version: 1,
+    season: 2026,
+    generatedAt: '2026-12-10T05:00:00.000Z',
+    games: {
+      '2-13-12': {
+        id: '2026_01_LV_KC',
+        week: 1,
+        away: { team: '13', off: { plays: 60, epa: -0.05, pressureRate: null }, def: { blitzRate: 0.31 } },
+        home: { team: '12', off: { plays: 64, epa: 0.21, timeToThrow: 2.71 }, def: { blitzRate: null } },
+      },
+      // unbekanntes Team: fällt weg
+      '2-99-12': { id: '2026_02_XYZ_KC', away: { team: '99', off: {}, def: {} }, home: { team: '12', off: {}, def: {} } },
+    },
+  }
+
+  it('liest die Spiele mit Offense und Blitz-Quote der Defense', () => {
+    const data = normalizeGameAdvancedStats(raw)
+    expect(data.season).toBe(2026)
+    expect(Object.keys(data.games)).toEqual(['2-13-12'])
+    const game = data.games['2-13-12']!
+    expect(game.id).toBe('2026_01_LV_KC')
+    expect(game.away).toMatchObject({ teamId: '13', off: { plays: 60, epa: -0.05 }, def: { blitzRate: 0.31 } })
+    expect(game.away.off.pressureRate).toBeUndefined()
+    expect(game.home.off.timeToThrow).toBe(2.71)
+    expect(game.home.def.blitzRate).toBeUndefined()
+  })
+
+  it('lehnt ein fremdes Format ab', () => {
+    expect(() => normalizeGameAdvancedStats({ version: 2, games: {} })).toThrow(/Unbekanntes Format/)
   })
 })

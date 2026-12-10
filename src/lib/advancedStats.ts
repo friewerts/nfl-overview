@@ -7,7 +7,16 @@
  * Tendenzen (Spielweise: PROE, Time to Throw und das FTN-Charting – meist ohne Wertung).
  * Neben den Play-by-Play-Daten gibt es drei Zusatzquellen, die auch fehlen können.
  */
-import type { AdvancedSeasonStats, AdvancedSideStats, AdvancedStats, AdvancedTeamStats } from '../api/types'
+import type {
+  AdvancedGameStats,
+  AdvancedSeasonStats,
+  AdvancedSideStats,
+  AdvancedStats,
+  AdvancedTeamStats,
+  Game,
+  GameAdvancedStats,
+  GameAdvancedTeam,
+} from '../api/types'
 import { formatDecimal, formatPercent, formatSignedDecimal } from './format'
 import { rankAmong, type Direction } from './ranking'
 
@@ -424,4 +433,88 @@ export function advancedSeason(
 /** Welche Spiele enthalten sind: "Regular Season bis Woche 13" bzw. "Playoffs" */
 export function advancedAsOf(stats: AdvancedSeasonStats): string {
   return stats.seasonType === 3 ? 'Playoffs' : `Regular Season bis Woche ${stats.throughWeek}`
+}
+
+/* ------------------------------------------------------------------ */
+/* Pro Spiel                                                            */
+/* ------------------------------------------------------------------ */
+
+/** Kennzahlen auf der Spielseite – die Offense, dazu die Blitz-Quote der Defense */
+const GAME_KEYS: { key: AdvancedMetricKey; side: AdvancedSide }[] = [
+  { key: 'epa', side: 'off' },
+  { key: 'sr', side: 'off' },
+  { key: 'passEpa', side: 'off' },
+  { key: 'rushEpa', side: 'off' },
+  { key: 'explosive', side: 'off' },
+  { key: 'cpoe', side: 'off' },
+  { key: 'rzTd', side: 'off' },
+  { key: 'pressureRate', side: 'off' },
+  { key: 'proe', side: 'off' },
+  { key: 'timeToThrow', side: 'off' },
+  { key: 'paRate', side: 'off' },
+  { key: 'motionRate', side: 'off' },
+  { key: 'blitzRate', side: 'def' },
+]
+
+export interface GameMetricRow {
+  metric: AdvancedMetric
+  side: AdvancedSide
+  label: string
+  away: string
+  home: string
+  /** Welches Team den besseren Wert hat – nur bei Kennzahlen mit Wertung */
+  better?: 'away' | 'home'
+}
+
+/** Die Werte eines Spiels – nur, wenn sie zur Saison des Spiels gehören */
+export function gameAdvanced(data: AdvancedGameStats | undefined, game: Game): GameAdvancedStats | undefined {
+  if (!data || game.season !== data.season || !game.seasonType) return undefined
+  return data.games[`${game.seasonType}-${game.away.team.id}-${game.home.team.id}`]
+}
+
+function gameValue(team: GameAdvancedTeam, key: AdvancedMetricKey, side: AdvancedSide): number | undefined {
+  return side === 'off' ? team.off[key] : key === 'blitzRate' ? team.def.blitzRate : undefined
+}
+
+/** Red Zone pro Spiel als "TDs/Drives" – anschaulicher als eine Quote aus drei Drives */
+function formatRedZone(team: GameAdvancedTeam): string {
+  const drives = team.off.rzDrives
+  return `${drives > 0 ? Math.round((team.off.rzTd ?? 0) * drives) : 0}/${drives}`
+}
+
+/** Zeilen der Spielseite je Gruppe; Kennzahlen ohne Werte für beide Teams fallen weg. */
+export function gameMetricRows(stats: GameAdvancedStats, group: AdvancedGroup): GameMetricRow[] {
+  const rows: GameMetricRow[] = []
+  for (const { key, side } of GAME_KEYS) {
+    const metric = ADVANCED_METRICS.find((m) => m.key === key)!
+    if (metric.group !== group) continue
+    const away = gameValue(stats.away, key, side)
+    const home = gameValue(stats.home, key, side)
+    const isRedZone = key === 'rzTd'
+    if (away === undefined && home === undefined && !isRedZone) continue
+    const direction = directionFor(metric, side)
+    const better =
+      direction === null || away === undefined || home === undefined || away === home
+        ? undefined
+        : (away > home) === direction
+          ? 'away'
+          : 'home'
+    rows.push({
+      metric,
+      side,
+      label: isRedZone ? 'Red-Zone-TDs' : side === 'def' ? `${metric.label} (Defense)` : metric.label,
+      away: isRedZone ? formatRedZone(stats.away) : formatAdvanced(metric, away),
+      home: isRedZone ? formatRedZone(stats.home) : formatAdvanced(metric, home),
+      better,
+    })
+  }
+  return rows
+}
+
+/** Welche Zusatzquellen im Spiel Werte geliefert haben */
+export function gameSourceUsed(stats: GameAdvancedStats, source: AdvancedSource): boolean {
+  return GAME_KEYS.some(({ key, side }) => {
+    const metric = ADVANCED_METRICS.find((m) => m.key === key)!
+    return metric.source === source && [stats.away, stats.home].some((t) => gameValue(t, key, side) !== undefined)
+  })
 }

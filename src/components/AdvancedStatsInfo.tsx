@@ -1,19 +1,21 @@
 import clsx from 'clsx'
 import type { ReactNode } from 'react'
-import type { AdvancedSeasonStats } from '../api/types'
+import type { AdvancedSeasonStats, GameAdvancedStats } from '../api/types'
 import {
   ADVANCED_METRICS,
   advancedAsOf,
+  gameSourceUsed,
   hasValues,
   metricsFor,
   sourceUsed,
   type AdvancedGroup,
+  type AdvancedMetricKey,
   type AdvancedSide,
   type AdvancedSource,
 } from '../lib/advancedStats'
 import { ChevronDownIcon, InfoIcon } from './icons'
 
-const URLS = {
+const SOURCE_URLS = {
   nflverse: 'https://github.com/nflverse/nflverse-data',
   ftn: 'https://ftndata.com',
   pfr: 'https://www.pro-football-reference.com',
@@ -58,23 +60,23 @@ export function AdvancedSources({
   return (
     <div className={clsx('space-y-1', className)}>
       <p>
-        {advancedAsOf(stats)} · Quelle: <SourceLink href={URLS.nflverse}>nflverse</SourceLink> (Play-by-Play, EPA-Modell von nflfastR, CC BY
+        {advancedAsOf(stats)} · Quelle: <SourceLink href={SOURCE_URLS.nflverse}>nflverse</SourceLink> (Play-by-Play, EPA-Modell von nflfastR, CC BY
         4.0), täglich aktualisiert
       </p>
       {uses('pfr') && (
         <p>
-          Pressures: <SourceLink href={URLS.pfr}>Pro Football Reference</SourceLink> via <SourceLink href={URLS.nflverse}>nflverse</SourceLink>{' '}
+          Pressures: <SourceLink href={SOURCE_URLS.pfr}>Pro Football Reference</SourceLink> via <SourceLink href={SOURCE_URLS.nflverse}>nflverse</SourceLink>{' '}
           · {coverage(stats.pressureGames, stats.games)}
         </p>
       )}
       {uses('ngs') && (
         <p>
-          Time to Throw: <SourceLink href={URLS.ngs}>NFL Next Gen Stats</SourceLink> via <SourceLink href={URLS.nflverse}>nflverse</SourceLink>
+          Time to Throw: <SourceLink href={SOURCE_URLS.ngs}>NFL Next Gen Stats</SourceLink> via <SourceLink href={SOURCE_URLS.nflverse}>nflverse</SourceLink>
         </p>
       )}
       {uses('ftn') && (
         <p>
-          Charting: <SourceLink href={URLS.ftn}>FTN Data</SourceLink> via <SourceLink href={URLS.nflverse}>nflverse</SourceLink> (CC BY-SA 4.0)
+          Charting: <SourceLink href={SOURCE_URLS.ftn}>FTN Data</SourceLink> via <SourceLink href={SOURCE_URLS.nflverse}>nflverse</SourceLink> (CC BY-SA 4.0)
           · {coverage(stats.ftnGames, stats.games)}
         </p>
       )}
@@ -82,6 +84,34 @@ export function AdvancedSources({
         <p>Play Action, Motion, Blitz &amp; Co. folgen, sobald das FTN-Charting für diese Saison vorliegt.</p>
       )}
     </div>
+  )
+}
+
+/** Quellenangaben der Werte pro Spiel – nur die Quellen, die im Spiel Werte geliefert haben */
+export function GameAdvancedSources({ stats }: { stats: GameAdvancedStats }) {
+  const nflverse = <SourceLink href={SOURCE_URLS.nflverse}>nflverse</SourceLink>
+  return (
+    <p>
+      Quelle: {nflverse} (Play-by-Play, EPA-Modell von nflfastR, CC BY 4.0)
+      {gameSourceUsed(stats, 'pfr') && (
+        <>
+          {' '}
+          · Pressures: <SourceLink href={SOURCE_URLS.pfr}>Pro Football Reference</SourceLink>
+        </>
+      )}
+      {gameSourceUsed(stats, 'ngs') && (
+        <>
+          {' '}
+          · Time to Throw: <SourceLink href={SOURCE_URLS.ngs}>NFL Next Gen Stats</SourceLink>
+        </>
+      )}
+      {gameSourceUsed(stats, 'ftn') && (
+        <>
+          {' '}
+          · Charting: <SourceLink href={SOURCE_URLS.ftn}>FTN Data</SourceLink> via {nflverse} (CC BY-SA 4.0)
+        </>
+      )}
+    </p>
   )
 }
 
@@ -107,8 +137,23 @@ const SUMMARY: Record<string, string> = {
   'efficiency,tendency': 'Was bedeuten EPA, Play Action & Co.?',
 }
 
-/** Aufklappbare Erklärung der Kennzahlen – mit `stats` nur die, zu denen es Werte gibt */
-export function AdvancedGlossary({ groups, stats, className }: { groups: AdvancedGroup[]; stats?: AdvancedSeasonStats; className?: string }) {
+/**
+ * Aufklappbare Erklärung der Kennzahlen – mit `stats` nur die, zu denen es Werte gibt,
+ * mit `keys` nur diese. `notes`: die Hinweise je Gruppe (zur Saison-Rangliste) zeigen.
+ */
+export function AdvancedGlossary({
+  groups,
+  stats,
+  keys,
+  notes = true,
+  className,
+}: {
+  groups: AdvancedGroup[]
+  stats?: AdvancedSeasonStats
+  keys?: AdvancedMetricKey[]
+  notes?: boolean
+  className?: string
+}) {
   return (
     <details className={clsx('group card text-sm', className)}>
       <summary className="tap-dim flex cursor-pointer list-none items-center gap-2 rounded-2xl px-4 py-3 font-medium [&::-webkit-details-marker]:hidden">
@@ -121,7 +166,9 @@ export function AdvancedGlossary({ groups, stats, className }: { groups: Advance
           <section key={group} aria-label={groups.length > 1 ? GROUPS[group].title : undefined}>
             {groups.length > 1 && <h4 className="mb-2 text-xs font-semibold tracking-wide text-ink-3 uppercase">{GROUPS[group].title}</h4>}
             <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
-              {ADVANCED_METRICS.filter((m) => m.group === group && (!m.source || !stats || hasValues(stats, m))).map((m) => (
+              {ADVANCED_METRICS.filter(
+                (m) => m.group === group && (!keys || keys.includes(m.key)) && (!m.source || !stats || hasValues(stats, m)),
+              ).map((m) => (
                 <div key={m.key}>
                   <dt className="font-medium">
                     {m.label}
@@ -131,7 +178,7 @@ export function AdvancedGlossary({ groups, stats, className }: { groups: Advance
                 </div>
               ))}
             </dl>
-            <p className="mt-3 text-xs text-ink-3">{GROUPS[group].note}</p>
+            {notes && <p className="mt-3 text-xs text-ink-3">{GROUPS[group].note}</p>}
           </section>
         ))}
       </div>
