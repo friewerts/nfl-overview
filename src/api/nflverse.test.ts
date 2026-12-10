@@ -22,6 +22,24 @@ describe('normalizeAdvancedStats', () => {
     expect(kc.def.proe).toBeUndefined()
   })
 
+  it('liest die Tendenzen aus dem FTN-Charting', () => {
+    expect(data.ftnUpdatedAt).toBe('2026-12-09T06:00:55.000Z')
+    expect(data.seasonTypes[0]!.ftnGames).toBe(193)
+    const kc = data.seasonTypes[0]!.teams[0]!
+    expect(kc.off).toMatchObject({ charted: 760, paRate: 0.2823, paEpa: 0.2322, motionRate: 0.5553, rpoRate: 0.1026 })
+    expect(kc.def).toMatchObject({ charted: 777, blitzRate: 0.2702, blitzEpa: -0.0648, avgRushers: 4.3383, boxRate: 0.0195 })
+    expect(kc.def.paRate).toBeUndefined()
+  })
+
+  it('liest Pressures und Time to Throw', () => {
+    expect(data.seasonTypes[0]!.pressureGames).toBe(192)
+    const [kc, lv] = data.seasonTypes[0]!.teams
+    expect(kc!.off).toMatchObject({ pressureRate: 0.1946, sacksPerPressure: 0.1628, timeToThrow: 2.7125 })
+    expect(kc!.def).toMatchObject({ pressureRate: 0.1909, sacksPerPressure: 0.2976 })
+    expect(kc!.def.timeToThrow).toBeUndefined()
+    expect(lv!.off.timeToThrow).toBe(2.9354)
+  })
+
   it('macht aus null keinen Wert und aus Unsinn keine Zahl', () => {
     const team = { games: 1, off: { plays: 0, epa: null, sr: 'viel' }, def: {} }
     const parsed = normalizeAdvancedStats({
@@ -34,6 +52,15 @@ describe('normalizeAdvancedStats', () => {
     expect(off.epa).toBeUndefined()
     expect(off.sr).toBeUndefined()
     expect(parsed.seasonTypes[0]!.teams[0]!.def.plays).toBe(0)
+    // ohne FTN-Charting keine Tendenzen
+    expect(parsed.ftnUpdatedAt).toBeUndefined()
+    expect(parsed.seasonTypes[0]!.ftnGames).toBeUndefined()
+    expect(off.charted).toBeUndefined()
+    expect(off.paRate).toBeUndefined()
+    // ohne Pressures und Next Gen Stats auch keine Werte daraus
+    expect(parsed.seasonTypes[0]!.pressureGames).toBeUndefined()
+    expect(off.pressureRate).toBeUndefined()
+    expect(off.timeToThrow).toBeUndefined()
   })
 
   it('lehnt ein fremdes Format ab', () => {

@@ -2,6 +2,9 @@
 /**
  * Berechnet Advanced Stats (EPA, Success Rate & Co.) aller Teams aus den
  * Play-by-Play-Daten von nflverse und schreibt sie nach public/data/advanced-stats.json.
+ * Dazu kommen – ebenfalls von nflverse, täglich aktualisiert – Tendenzen (Play Action,
+ * Motion, Blitz …) aus dem FTN-Charting, Pressures aus den Advanced Stats von Pro Football
+ * Reference und die Time to Throw aus den NFL Next Gen Stats.
  *
  * Läuft im Deploy-Workflow vor dem Build, in der Saison zusätzlich täglich per
  * Zeitplan: nflverse baut die Play-by-Play-Daten jeden Tag neu. Die App lädt die
@@ -10,7 +13,8 @@
  *
  * Schlägt die Berechnung fehl, wird die zuletzt veröffentlichte Datei übernommen,
  * damit ein Ausfall bei nflverse die Werte nicht von der Seite nimmt. Das Skript
- * bricht den Build nie ab – ohne Datei blendet die App die Werte aus.
+ * bricht den Build nie ab – ohne Datei blendet die App die Werte aus. Die drei
+ * Zusatzquellen sind eine Zugabe: Fehlt eine, gibt es die übrigen Werte trotzdem.
  *
  * Aufruf: npm run update:advanced            (laufende Saison)
  *         npm run update:advanced -- --season 2025
@@ -22,7 +26,10 @@ import { parseArgs } from 'node:util'
 import {
   FORMAT_VERSION,
   createAggregator,
+  createFtnIndex,
+  createNgsIndex,
   createPlayParser,
+  createPressureIndex,
   createTeamResolver,
   currentSeason,
 } from './lib/advanced-stats.mjs'
@@ -30,9 +37,14 @@ import {
 const OUT = fileURLToPath(new URL('../public/data/advanced-stats.json', import.meta.url))
 const TEAMS = fileURLToPath(new URL('../src/data/teams.json', import.meta.url))
 const CNAME = fileURLToPath(new URL('../public/CNAME', import.meta.url))
-const pbpUrl = (season) =>
-  `https://github.com/nflverse/nflverse-data/releases/download/pbp/play_by_play_${season}.csv.gz`
+const RELEASES = 'https://github.com/nflverse/nflverse-data/releases/download'
+const pbpUrl = (season) => `${RELEASES}/pbp/play_by_play_${season}.csv.gz`
+const ftnUrl = (season) => `${RELEASES}/ftn_charting/ftn_charting_${season}.csv`
+const pfrUrl = (season) => `${RELEASES}/pfr_advstats/advstats_week_pass_${season}.csv`
+/** Alle Saisons in einer Datei – nflverse veröffentlicht keine Datei pro Saison */
+const NGS_URL = `${RELEASES}/nextgen_stats/ngs_passing.csv.gz`
 const DOWNLOAD_TIMEOUT = 5 * 60_000
+const OPTIONAL_ATTEMPTS = 2
 
 /** Die Saison ist (noch) nicht veröffentlicht – dann lohnt ein Blick auf die vorherige. */
 class NotPublishedError extends Error {}
@@ -43,12 +55,66 @@ function warn(message) {
   else console.warn(`⚠ ${message}`)
 }
 
+function lastModified(res) {
+  const value = res.headers.get('last-modified')
+  return value ? new Date(value).toISOString() : undefined
+}
+
+/**
+ * Lädt eine Zusatzquelle (FTN-Charting, PFR-Pressures, Next Gen Stats) in einen Index –
+ * oder `undefined`, wenn es sie (noch) nicht gibt oder der Download auch im zweiten
+ * Anlauf scheitert. `without` sagt im Log, was dann fehlt.
+ */
+async function loadOptional({ label, without, url, createIndex }) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT) })
+      if (res.status === 404) {
+        console.log(`ℹ ${label} ist (noch) nicht veröffentlicht – ${without}`)
+        return undefined
+      }
+      if (!res.ok || !res.body) throw new Error(`nflverse antwortete mit HTTP ${res.status}`)
+      const index = createIndex()
+      let body = res.body
+      if (url.endsWith('.gz')) body = body.pipeThrough(new DecompressionStream('gzip'))
+      for await (const chunk of body.pipeThrough(new TextDecoderStream())) index.push(chunk)
+      index.end()
+      return { index, updatedAt: lastModified(res) }
+    } catch (error) {
+      if (attempt < OPTIONAL_ATTEMPTS) {
+        await new Promise((resolve) => setTimeout(resolve, 5_000))
+        continue
+      }
+      warn(`${label} konnte nicht geladen werden – ${without} (${error.message})`)
+      return undefined
+    }
+  }
+}
+
 async function buildSeason(season, resolveTeam) {
+  const ftn = await loadOptional({
+    label: `FTN-Charting ${season}`,
+    without: 'keine Tendenzen aus dem Charting',
+    url: ftnUrl(season),
+    createIndex: createFtnIndex,
+  })
+  const pfr = await loadOptional({
+    label: `PFR-Advanced-Stats ${season}`,
+    without: 'keine Pressure-Werte',
+    url: pfrUrl(season),
+    createIndex: createPressureIndex,
+  })
+  const ngs = await loadOptional({
+    label: 'Next Gen Stats',
+    without: 'keine Time to Throw',
+    url: NGS_URL,
+    createIndex: () => createNgsIndex(resolveTeam, season),
+  })
   const res = await fetch(pbpUrl(season), { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT) })
   if (res.status === 404) throw new NotPublishedError(`Play-by-Play ${season} ist (noch) nicht veröffentlicht`)
   if (!res.ok || !res.body) throw new Error(`nflverse antwortete mit HTTP ${res.status}`)
 
-  const aggregator = createAggregator(resolveTeam)
+  const aggregator = createAggregator(resolveTeam, { ftn: ftn?.index, pfr: pfr?.index, ngs: ngs?.index })
   const parser = createPlayParser((play) => aggregator.add(play))
   const text = res.body.pipeThrough(new DecompressionStream('gzip')).pipeThrough(new TextDecoderStream())
   for await (const chunk of text) parser.push(chunk)
@@ -61,12 +127,25 @@ async function buildSeason(season, resolveTeam) {
   if (foreign.length > 0) throw new Error(`Datei enthält fremde Saisons: ${foreign.join(', ')}`)
   if (aggregator.plays === 0) throw new NotPublishedError(`Saison ${season} enthält noch keine Plays`)
 
-  const lastModified = res.headers.get('last-modified')
-  return aggregator.result({
+  const data = aggregator.result({
     season,
     generatedAt: new Date().toISOString(),
-    sourceUpdatedAt: lastModified ? new Date(lastModified).toISOString() : undefined,
+    sourceUpdatedAt: lastModified(res),
+    ftnUpdatedAt: ftn?.updatedAt,
+    pfrUpdatedAt: pfr?.updatedAt,
+    ngsUpdatedAt: ngs?.updatedAt,
   })
+  const total = (key) => Object.values(data.seasonTypes).reduce((sum, entry) => sum + (entry[key] ?? 0), 0)
+  if (ftn && ftn.index.size > 0 && total('ftnGames') === 0) {
+    warn(`FTN-Charting ${season} passt zu keinem Spiel – Verknüpfung über Spiel- und Play-ID prüfen`)
+  }
+  if (pfr && pfr.index.size > 0 && total('pressureGames') === 0) {
+    warn(`PFR-Advanced-Stats ${season} passen zu keinem Spiel – Verknüpfung über Spiel-ID und Team prüfen`)
+  }
+  if (ngs && ngs.index.unknownTeams.size > 0) {
+    warn(`Unbekannte Team-Kürzel in den Next Gen Stats ignoriert: ${[...ngs.index.unknownTeams].join(', ')}`)
+  }
+  return data
 }
 
 /** Fallback: die aktuell veröffentlichte Datei der Seite übernehmen. */
@@ -87,10 +166,15 @@ function logSummary(data) {
     const plays = teams.reduce((sum, t) => sum + t.off.plays, 0)
     const epa = teams.reduce((sum, t) => sum + (t.off.epa ?? 0) * t.off.plays, 0) / (plays || 1)
     const sr = teams.reduce((sum, t) => sum + (t.off.sr ?? 0) * t.off.plays, 0) / (plays || 1)
+    const charted = teams.reduce((sum, t) => sum + (t.off.charted ?? 0), 0)
+    const withTimeToThrow = teams.filter((t) => typeof t.off.timeToThrow === 'number').length
     lines.push(
       `  ${seasonType === '3' ? 'Playoffs' : `Regular Season bis Woche ${entry.throughWeek}`}: ` +
         `${entry.games} Spiele, ${teams.length} Teams, ${plays} Plays · ` +
         `Liga: EPA/Play ${epa.toFixed(3)}, Success Rate ${(sr * 100).toFixed(1)} %`,
+      `    FTN-Charting: ${entry.ftnGames === undefined ? '–' : `${entry.ftnGames} Spiele, ${charted} Plays`} · ` +
+        `Pressure (PFR): ${entry.pressureGames === undefined ? '–' : `${entry.pressureGames} Spiele`} · ` +
+        `Time to Throw (NGS): ${data.ngs ? `${withTimeToThrow} Teams` : '–'}`,
     )
   }
   console.log(lines.join('\n'))

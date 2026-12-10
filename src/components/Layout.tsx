@@ -34,7 +34,8 @@ export function Layout() {
       </main>
 
       <footer className="mx-auto hidden w-full max-w-6xl px-4 pb-8 text-xs text-ink-3 md:block">
-        Daten: ESPN &amp; Sleeper (inoffizielle öffentliche APIs), Advanced Stats aus nflverse-Daten (CC BY 4.0). Kein offizielles Angebot der NFL.
+        Daten: ESPN &amp; Sleeper (inoffizielle öffentliche APIs), Advanced Stats aus nflverse-Daten (CC BY 4.0), Charting: FTN Data via nflverse
+        (CC BY-SA 4.0), Pressures: Pro Football Reference, Time to Throw: NFL Next Gen Stats. Kein offizielles Angebot der NFL.
       </footer>
 
       <TabBar />

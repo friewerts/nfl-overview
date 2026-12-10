@@ -61,6 +61,23 @@ function normalizeSide(raw: Raw): AdvancedSideStats {
     rzTd: value(raw?.rzTd),
     sackRate: value(raw?.sackRate),
     proe: value(raw?.proe),
+    pressureRate: value(raw?.pressureRate),
+    sacksPerPressure: value(raw?.sacksPerPressure),
+    timeToThrow: value(raw?.timeToThrow),
+    charted: value(raw?.charted),
+    paRate: value(raw?.paRate),
+    paEpa: value(raw?.paEpa),
+    noPaEpa: value(raw?.noPaEpa),
+    motionRate: value(raw?.motionRate),
+    underCenterRate: value(raw?.underCenterRate),
+    noHuddleRate: value(raw?.noHuddleRate),
+    screenRate: value(raw?.screenRate),
+    rpoRate: value(raw?.rpoRate),
+    blitzRate: value(raw?.blitzRate),
+    blitzEpa: value(raw?.blitzEpa),
+    noBlitzEpa: value(raw?.noBlitzEpa),
+    avgRushers: value(raw?.avgRushers),
+    boxRate: value(raw?.boxRate),
   }
 }
 
@@ -73,6 +90,8 @@ export function normalizeAdvancedStats(raw: Raw): AdvancedStats {
       seasonType: Number(key),
       throughWeek: count(entry?.throughWeek),
       games: count(entry?.games),
+      ftnGames: value(entry?.ftnGames),
+      pressureGames: value(entry?.pressureGames),
       teams: Object.entries((entry?.teams ?? {}) as Record<string, Raw>)
         .filter(([id]) => teamById(id))
         .map(([id, team]) => ({
@@ -88,6 +107,7 @@ export function normalizeAdvancedStats(raw: Raw): AdvancedStats {
     season: count(raw.season),
     generatedAt: typeof raw.generatedAt === 'string' ? raw.generatedAt : undefined,
     sourceUpdatedAt: typeof raw.sourceUpdatedAt === 'string' ? raw.sourceUpdatedAt : undefined,
+    ftnUpdatedAt: typeof raw.ftn?.updatedAt === 'string' ? raw.ftn.updatedAt : undefined,
     seasonTypes,
   }
 }

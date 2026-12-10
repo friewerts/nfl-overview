@@ -234,6 +234,31 @@ export interface AdvancedSideStats {
   sackRate?: number
   /** Pass Rate over Expected – nur Offense */
   proe?: number
+  /** Pressures pro Dropback (Pro Football Reference) */
+  pressureRate?: number
+  /** Anteil der Pressures, die in einem Sack enden (Pro Football Reference) */
+  sacksPerPressure?: number
+  /** Sekunden vom Snap bis zum Wurf (Next Gen Stats) – nur Offense */
+  timeToThrow?: number
+
+  /* Tendenzen aus dem FTN-Charting – fehlen, wenn die Datei keine enthält */
+  /** EPA-Plays mit FTN-Charting */
+  charted?: number
+  // nur Offense
+  paRate?: number
+  paEpa?: number
+  noPaEpa?: number
+  motionRate?: number
+  underCenterRate?: number
+  noHuddleRate?: number
+  screenRate?: number
+  rpoRate?: number
+  // nur Defense
+  blitzRate?: number
+  blitzEpa?: number
+  noBlitzEpa?: number
+  avgRushers?: number
+  boxRate?: number
 }
 
 export interface AdvancedTeamStats {
@@ -249,6 +274,10 @@ export interface AdvancedSeasonStats {
   /** letzte enthaltene Woche (Playoffs zählen bei nflverse ab Woche 19) */
   throughWeek: number
   games: number
+  /** Spiele mit FTN-Charting – fehlt, wenn die Datei keine Tendenzen enthält */
+  ftnGames?: number
+  /** Spiele mit Pressures von Pro Football Reference – fehlt, wenn die Datei keine enthält */
+  pressureGames?: number
   teams: AdvancedTeamStats[]
 }
 
@@ -257,6 +286,8 @@ export interface AdvancedStats {
   generatedAt?: string
   /** Stand der Play-by-Play-Daten bei nflverse */
   sourceUpdatedAt?: string
+  /** Stand des FTN-Chartings bei nflverse */
+  ftnUpdatedAt?: string
   seasonTypes: AdvancedSeasonStats[]
 }
 

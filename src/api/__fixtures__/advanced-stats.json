@@ -4,10 +4,25 @@
   "season": 2026,
   "generatedAt": "2026-12-09T17:55:08.730Z",
   "sourceUpdatedAt": "2026-12-09T10:01:16.000Z",
+  "ftn": {
+    "source": "FTN Data via nflverse",
+    "license": "CC BY-SA 4.0",
+    "updatedAt": "2026-12-09T06:00:55.000Z"
+  },
+  "pfr": {
+    "source": "Pro Football Reference via nflverse",
+    "updatedAt": "2026-12-09T12:01:49.000Z"
+  },
+  "ngs": {
+    "source": "NFL Next Gen Stats via nflverse",
+    "updatedAt": "2026-12-09T22:20:17.000Z"
+  },
   "seasonTypes": {
     "2": {
       "throughWeek": 13,
       "games": 193,
+      "ftnGames": 193,
+      "pressureGames": 192,
       "teams": {
         "12": {
           "games": 12,
@@ -26,7 +41,19 @@
             "rzDrives": 45,
             "rzTd": 0.6,
             "sackRate": 0.0332,
-            "proe": 0.0452
+            "proe": 0.0452,
+            "pressureRate": 0.1946,
+            "sacksPerPressure": 0.1628,
+            "charted": 760,
+            "paRate": 0.2823,
+            "paEpa": 0.2322,
+            "noPaEpa": 0.1453,
+            "motionRate": 0.5553,
+            "underCenterRate": 0.3676,
+            "noHuddleRate": 0.0145,
+            "screenRate": 0.1573,
+            "rpoRate": 0.1026,
+            "timeToThrow": 2.7125
           },
           "def": {
             "plays": 777,
@@ -42,7 +69,15 @@
             "cpoe": -0.0627,
             "rzDrives": 32,
             "rzTd": 0.375,
-            "sackRate": 0.0602
+            "sackRate": 0.0602,
+            "pressureRate": 0.1909,
+            "sacksPerPressure": 0.2976,
+            "charted": 777,
+            "blitzRate": 0.2702,
+            "blitzEpa": -0.0648,
+            "noBlitzEpa": -0.0796,
+            "avgRushers": 4.3383,
+            "boxRate": 0.0195
           }
         },
         "13": {
@@ -62,7 +97,19 @@
             "rzDrives": 42,
             "rzTd": 0.5238,
             "sackRate": 0.0651,
-            "proe": -0.0206
+            "proe": -0.0206,
+            "pressureRate": 0.2685,
+            "sacksPerPressure": 0.2333,
+            "charted": 753,
+            "paRate": 0.2505,
+            "paEpa": 0.2183,
+            "noPaEpa": 0.0532,
+            "motionRate": 0.5976,
+            "underCenterRate": 0.4221,
+            "noHuddleRate": 0.0784,
+            "screenRate": 0.0905,
+            "rpoRate": 0.0332,
+            "timeToThrow": 2.9354
           },
           "def": {
             "plays": 786,
@@ -78,7 +125,15 @@
             "cpoe": 0.0361,
             "rzDrives": 49,
             "rzTd": 0.6735,
-            "sackRate": 0.066
+            "sackRate": 0.066,
+            "pressureRate": 0.2398,
+            "sacksPerPressure": 0.26,
+            "charted": 786,
+            "blitzRate": 0.2832,
+            "blitzEpa": 0.1038,
+            "noBlitzEpa": 0.1828,
+            "avgRushers": 4.3208,
+            "boxRate": 0.0302
           }
         },
         "99": {

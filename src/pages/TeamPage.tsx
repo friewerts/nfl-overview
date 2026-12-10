@@ -4,14 +4,23 @@ import { Link, useParams } from 'react-router'
 import { useAdvancedStats, useNews, useStandings, useTeamRoster, useTeamSchedule, useTeamStats } from '../api/queries'
 import type { AdvancedSeasonStats, RosterPlayer, ScheduleGame, TeamStatLine } from '../api/types'
 import type { TeamStatKey } from '../api/normalize'
-import { AdvancedGlossary, AdvancedStatsSource } from '../components/AdvancedStatsInfo'
+import { AdvancedGlossary, AdvancedSources } from '../components/AdvancedStatsInfo'
 import { SearchIcon, StarIcon } from '../components/icons'
 import { NewsList } from '../components/NewsList'
 import { Headshot, TeamLogo } from '../components/TeamLogo'
 import { EmptyState, ErrorState, InjuryBadge, RankBadge, Skeleton, SkeletonList, TabPanel, Tabs } from '../components/ui'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 import { useHistoryState } from '../hooks/useHistoryState'
-import { advancedRank, advancedSeason, directionFor, formatAdvanced, metricsFor, type AdvancedSide } from '../lib/advancedStats'
+import {
+  advancedRank,
+  advancedSeason,
+  directionFor,
+  formatAdvanced,
+  metricsFor,
+  sourceUsed,
+  type AdvancedGroup,
+  type AdvancedSide,
+} from '../lib/advancedStats'
 import { formatShortDay, formatTime, localizeNumber, metricHeight, metricWeight } from '../lib/format'
 import { rankAmong, type Direction } from '../lib/ranking'
 import { groupRosterByPosition, positionGroupKey } from '../lib/roster'
@@ -240,25 +249,45 @@ function StatRow({ label, value, rank, total, direction, hint }: { label: string
   )
 }
 
-function EfficiencyCard({ title, side, teamId, stats }: { title: string; side: AdvancedSide; teamId: string; stats: AdvancedSeasonStats }) {
+function AdvancedCard({
+  title,
+  side,
+  group,
+  teamId,
+  stats,
+}: {
+  title: string
+  side: AdvancedSide
+  group: AdvancedGroup
+  teamId: string
+  stats: AdvancedSeasonStats
+}) {
   const mine = stats.teams.find((t) => t.teamId === teamId)
   if (!mine) return null
+  const metrics = metricsFor(side, group, stats)
   return (
     <section className="card p-4">
       <h3 className="mb-2 text-sm font-semibold">{title}</h3>
-      <dl className="divide-y divide-line">
-        {metricsFor(side).map((m) => (
-          <StatRow
-            key={m.key}
-            label={m.label}
-            hint={m.description}
-            value={formatAdvanced(m, mine[side][m.key])}
-            rank={advancedRank(stats.teams, teamId, m, side)}
-            total={stats.teams.length}
-            direction={directionFor(m, side)}
-          />
-        ))}
-      </dl>
+      {metrics.length > 0 && (
+        <dl className="divide-y divide-line">
+          {metrics.map((m) => (
+            <StatRow
+              key={m.key}
+              label={m.label}
+              hint={m.description}
+              value={formatAdvanced(m, mine[side][m.key])}
+              rank={advancedRank(stats.teams, teamId, m, side)}
+              total={stats.teams.length}
+              direction={directionFor(m, side)}
+            />
+          ))}
+        </dl>
+      )}
+      {group === 'tendency' && !sourceUsed(stats, 'ftn') && (
+        <p className="py-2 text-xs text-ink-3">
+          {side === 'off' ? 'Play Action, Motion & Co.' : 'Blitz-Quote & Co.'} folgen, sobald das FTN-Charting für diese Saison vorliegt.
+        </p>
+      )}
     </section>
   )
 }
@@ -272,13 +301,15 @@ function StatsTab({ team }: { team: TeamMeta }) {
   const line = data?.teams.find((t) => t.teamId === team.id)
   if (!data || !line) return <EmptyState title="Keine Statistiken verfügbar" />
   const advancedRegular = advancedSeason(advanced.data, 2, data.season)
-  const efficiency = advancedRegular?.teams.some((t) => t.teamId === team.id) ? advancedRegular : undefined
+  const advancedStats = advancedRegular?.teams.some((t) => t.teamId === team.id) ? advancedRegular : undefined
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      {efficiency && (
+      {advancedStats && (
         <>
-          <EfficiencyCard title="Offense · Effizienz" side="off" teamId={team.id} stats={efficiency} />
-          <EfficiencyCard title="Defense · Effizienz" side="def" teamId={team.id} stats={efficiency} />
+          <AdvancedCard title="Offense · Effizienz" side="off" group="efficiency" teamId={team.id} stats={advancedStats} />
+          <AdvancedCard title="Defense · Effizienz" side="def" group="efficiency" teamId={team.id} stats={advancedStats} />
+          <AdvancedCard title="Offense · Tendenzen" side="off" group="tendency" teamId={team.id} stats={advancedStats} />
+          <AdvancedCard title="Defense · Tendenzen" side="def" group="tendency" teamId={team.id} stats={advancedStats} />
         </>
       )}
       {TEAM_STAT_GROUPS.map((group) => (
@@ -303,13 +334,14 @@ function StatsTab({ team }: { team: TeamMeta }) {
       ))}
       <div className="space-y-1 px-1 text-xs text-ink-3 md:col-span-2">
         <p>Ränge: Platz unter allen 32 Teams (grün = Top 8, rot = Bottom 8) · Regular Season · {line.gamesPlayed} Spiele</p>
-        {efficiency && (
-          <p>
-            Effizienz: <AdvancedStatsSource stats={efficiency} /> · Pass Rate over Expected ist eine Tendenz ohne Wertung
-          </p>
+        {advancedStats && (
+          <>
+            <p>Tendenzen ohne Wertung (außer EPA): 1. = höchster Wert</p>
+            <AdvancedSources stats={advancedStats} groups={['efficiency', 'tendency']} ftnPending={false} />
+          </>
         )}
       </div>
-      {efficiency && <AdvancedGlossary className="md:col-span-2" />}
+      {advancedStats && <AdvancedGlossary groups={['efficiency', 'tendency']} stats={advancedStats} className="md:col-span-2" />}
     </div>
   )
 }

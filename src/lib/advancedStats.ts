@@ -2,6 +2,10 @@
  * Katalog der Advanced Stats (nflverse): Bezeichnungen, Erklärungen, Formatierung
  * und Wertung – gemeinsam genutzt von den Team-Rankings und der Team-Seite.
  * Wie die Werte berechnet werden, steht in scripts/lib/advanced-stats.mjs.
+ *
+ * Zwei Gruppen: Effizienz (EPA, Success Rate, Pressure & Co. – alles mit Wertung) und
+ * Tendenzen (Spielweise: PROE, Time to Throw und das FTN-Charting – meist ohne Wertung).
+ * Neben den Play-by-Play-Daten gibt es drei Zusatzquellen, die auch fehlen können.
  */
 import type { AdvancedSeasonStats, AdvancedSideStats, AdvancedStats, AdvancedTeamStats } from '../api/types'
 import { formatDecimal, formatPercent, formatSignedDecimal } from './format'
@@ -9,27 +13,63 @@ import { rankAmong, type Direction } from './ranking'
 
 export type AdvancedSide = 'off' | 'def'
 
+export type AdvancedGroup = 'efficiency' | 'tendency'
+
+/** Zusatzquellen neben den Play-by-Play-Daten: FTN-Charting, Pro Football Reference, Next Gen Stats */
+export type AdvancedSource = 'ftn' | 'pfr' | 'ngs'
+
 export type AdvancedMetricKey = keyof Pick<
   AdvancedSideStats,
-  'epa' | 'sr' | 'passEpa' | 'passSr' | 'rushEpa' | 'rushSr' | 'explosive' | 'cpoe' | 'rzTd' | 'sackRate' | 'proe'
+  | 'epa'
+  | 'sr'
+  | 'passEpa'
+  | 'passSr'
+  | 'rushEpa'
+  | 'rushSr'
+  | 'explosive'
+  | 'cpoe'
+  | 'rzTd'
+  | 'sackRate'
+  | 'pressureRate'
+  | 'sacksPerPressure'
+  | 'proe'
+  | 'timeToThrow'
+  | 'paRate'
+  | 'paEpa'
+  | 'noPaEpa'
+  | 'motionRate'
+  | 'underCenterRate'
+  | 'noHuddleRate'
+  | 'screenRate'
+  | 'rpoRate'
+  | 'blitzRate'
+  | 'blitzEpa'
+  | 'noBlitzEpa'
+  | 'avgRushers'
+  | 'boxRate'
 >
 
 export interface AdvancedMetric {
   key: AdvancedMetricKey
+  group: AdvancedGroup
   /** Spaltenkopf der Rangliste */
   short: string
   /** Bezeichnung auf der Team-Seite und im Glossar */
   label: string
   description: string
-  /** epa: Punkte pro Play · rate: Anteil · delta: Abweichung in Prozentpunkten */
-  kind: 'epa' | 'rate' | 'delta'
+  /** epa: Punkte pro Play · rate: Anteil · delta: Abweichung in Prozentpunkten · count: Anzahl im Schnitt · seconds: Sekunden */
+  kind: 'epa' | 'rate' | 'delta' | 'count' | 'seconds'
   /** Wertung aus Sicht der Offense, die Defense ist das Spiegelbild; null = Tendenz ohne Wertung */
   offenseHigherIsBetter: Direction
-  offenseOnly?: boolean
+  /** nur für diese Seite */
+  only?: AdvancedSide
+  /** aus einer Zusatzquelle – gibt es nur, wenn sie Werte geliefert hat */
+  source?: AdvancedSource
 }
 
 export const ADVANCED_METRICS: AdvancedMetric[] = [
   {
+    group: 'efficiency',
     key: 'epa',
     short: 'EPA/P',
     label: 'EPA pro Play',
@@ -39,6 +79,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     offenseHigherIsBetter: true,
   },
   {
+    group: 'efficiency',
     key: 'sr',
     short: 'SR %',
     label: 'Success Rate',
@@ -47,6 +88,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     offenseHigherIsBetter: true,
   },
   {
+    group: 'efficiency',
     key: 'passEpa',
     short: 'PASS EPA',
     label: 'EPA pro Dropback',
@@ -55,6 +97,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     offenseHigherIsBetter: true,
   },
   {
+    group: 'efficiency',
     key: 'passSr',
     short: 'PASS SR %',
     label: 'Success Rate Pass',
@@ -63,6 +106,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     offenseHigherIsBetter: true,
   },
   {
+    group: 'efficiency',
     key: 'rushEpa',
     short: 'RUSH EPA',
     label: 'EPA pro Lauf',
@@ -71,6 +115,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     offenseHigherIsBetter: true,
   },
   {
+    group: 'efficiency',
     key: 'rushSr',
     short: 'RUSH SR %',
     label: 'Success Rate Lauf',
@@ -79,6 +124,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     offenseHigherIsBetter: true,
   },
   {
+    group: 'efficiency',
     key: 'explosive',
     short: 'EXPL %',
     label: 'Explosive Plays',
@@ -87,6 +133,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     offenseHigherIsBetter: true,
   },
   {
+    group: 'efficiency',
     key: 'cpoe',
     short: 'CPOE',
     label: 'CPOE',
@@ -96,6 +143,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     offenseHigherIsBetter: true,
   },
   {
+    group: 'efficiency',
     key: 'rzTd',
     short: 'RZ TD %',
     label: 'Red-Zone-TD-Quote',
@@ -104,6 +152,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     offenseHigherIsBetter: true,
   },
   {
+    group: 'efficiency',
     key: 'sackRate',
     short: 'SACK %',
     label: 'Sack-Quote',
@@ -112,6 +161,28 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     offenseHigherIsBetter: false,
   },
   {
+    group: 'efficiency',
+    key: 'pressureRate',
+    short: 'PRESSURE %',
+    label: 'Pressure-Quote',
+    description:
+      'Anteil der Dropbacks, bei denen der Quarterback unter Druck gerät – gehetzt, getroffen oder zu Boden gebracht. Laut Charting von Pro Football Reference.',
+    kind: 'rate',
+    offenseHigherIsBetter: false,
+    source: 'pfr',
+  },
+  {
+    group: 'efficiency',
+    key: 'sacksPerPressure',
+    short: 'SACK/PRESS %',
+    label: 'Sacks pro Pressure',
+    description: 'Anteil der Pressures, die in einem Sack enden – wie gut sich der Quarterback befreit bzw. wie oft die Defense den Druck vollendet.',
+    kind: 'rate',
+    offenseHigherIsBetter: false,
+    source: 'pfr',
+  },
+  {
+    group: 'tendency',
     key: 'proe',
     short: 'PROE',
     label: 'Pass Rate over Expected',
@@ -119,12 +190,183 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
       'Wie viel häufiger (+) oder seltener (−) ein Team passt, als die Situation erwarten lässt – 1. und 2. Down bei einer Siegchance von 20–80 %, ohne die letzten zwei Minuten einer Halbzeit. Eine Tendenz, keine Wertung.',
     kind: 'delta',
     offenseHigherIsBetter: null,
-    offenseOnly: true,
+    only: 'off',
+  },
+  {
+    group: 'tendency',
+    key: 'timeToThrow',
+    short: 'TTT',
+    label: 'Time to Throw',
+    description:
+      'Wie viele Sekunden der Quarterback im Schnitt vom Snap bis zum Wurf braucht – ohne Sacks, nach Pässen gewichtet. Laut NFL Next Gen Stats.',
+    kind: 'seconds',
+    offenseHigherIsBetter: null,
+    only: 'off',
+    source: 'ngs',
+  },
+  {
+    group: 'tendency',
+    key: 'paRate',
+    short: 'PA %',
+    label: 'Play-Action-Quote',
+    description: 'Anteil der Dropbacks mit Play Action: Der Quarterback täuscht vor dem Pass eine Übergabe an.',
+    kind: 'rate',
+    offenseHigherIsBetter: null,
+    only: 'off',
+    source: 'ftn',
+  },
+  {
+    group: 'tendency',
+    key: 'paEpa',
+    short: 'PA EPA',
+    label: 'EPA mit Play Action',
+    description: 'EPA pro Dropback mit Play Action.',
+    kind: 'epa',
+    offenseHigherIsBetter: true,
+    only: 'off',
+    source: 'ftn',
+  },
+  {
+    group: 'tendency',
+    key: 'noPaEpa',
+    short: 'NON-PA EPA',
+    label: 'EPA ohne Play Action',
+    description: 'EPA pro Dropback ohne Play Action – im Vergleich mit dem Wert mit Play Action sieht man, wie viel ein Team aus der Finte holt.',
+    kind: 'epa',
+    offenseHigherIsBetter: true,
+    only: 'off',
+    source: 'ftn',
+  },
+  {
+    group: 'tendency',
+    key: 'motionRate',
+    short: 'MOTION %',
+    label: 'Motion-Quote',
+    description: 'Anteil der Plays, bei denen sich vor dem Snap ein Spieler in Bewegung setzt.',
+    kind: 'rate',
+    offenseHigherIsBetter: null,
+    only: 'off',
+    source: 'ftn',
+  },
+  {
+    group: 'tendency',
+    key: 'underCenterRate',
+    short: 'UC %',
+    label: 'Under-Center-Quote',
+    description: 'Anteil der Snaps, die der Quarterback direkt unter dem Center annimmt – statt aus Shotgun oder Pistol.',
+    kind: 'rate',
+    offenseHigherIsBetter: null,
+    only: 'off',
+    source: 'ftn',
+  },
+  {
+    group: 'tendency',
+    key: 'noHuddleRate',
+    short: 'NO-HUDDLE %',
+    label: 'No-Huddle-Quote',
+    description: 'Anteil der Plays ohne Huddle davor – meist, um das Tempo zu erhöhen.',
+    kind: 'rate',
+    offenseHigherIsBetter: null,
+    only: 'off',
+    source: 'ftn',
+  },
+  {
+    group: 'tendency',
+    key: 'screenRate',
+    short: 'SCREEN %',
+    label: 'Screen-Quote',
+    description: 'Anteil der Dropbacks mit Screen-Pass – ein kurzer Pass hinter die Line of Scrimmage, vor dem sich Blocker aufbauen.',
+    kind: 'rate',
+    offenseHigherIsBetter: null,
+    only: 'off',
+    source: 'ftn',
+  },
+  {
+    group: 'tendency',
+    key: 'rpoRate',
+    short: 'RPO %',
+    label: 'RPO-Quote',
+    description: 'Anteil der Plays mit Run-Pass-Option: Der Quarterback entscheidet erst nach dem Snap, ob er den Ball übergibt oder wirft.',
+    kind: 'rate',
+    offenseHigherIsBetter: null,
+    only: 'off',
+    source: 'ftn',
+  },
+  {
+    group: 'tendency',
+    key: 'blitzRate',
+    short: 'BLITZ %',
+    label: 'Blitz-Quote',
+    description: 'Anteil der gegnerischen Dropbacks, bei denen die Defense blitzt – also zusätzlich Linebacker oder Defensive Backs auf den Quarterback schickt.',
+    kind: 'rate',
+    offenseHigherIsBetter: null,
+    only: 'def',
+    source: 'ftn',
+  },
+  {
+    group: 'tendency',
+    key: 'blitzEpa',
+    short: 'BLITZ EPA',
+    label: 'EPA beim Blitz',
+    description: 'Zugelassenes EPA pro Dropback, wenn die Defense blitzt.',
+    kind: 'epa',
+    offenseHigherIsBetter: true,
+    only: 'def',
+    source: 'ftn',
+  },
+  {
+    group: 'tendency',
+    key: 'noBlitzEpa',
+    short: 'NON-BLITZ EPA',
+    label: 'EPA ohne Blitz',
+    description: 'Zugelassenes EPA pro Dropback ohne Blitz.',
+    kind: 'epa',
+    offenseHigherIsBetter: true,
+    only: 'def',
+    source: 'ftn',
+  },
+  {
+    group: 'tendency',
+    key: 'avgRushers',
+    short: 'Ø RUSHER',
+    label: 'Pass-Rusher im Schnitt',
+    description: 'Wie viele Spieler die Defense im Schnitt auf den Quarterback schickt.',
+    kind: 'count',
+    offenseHigherIsBetter: null,
+    only: 'def',
+    source: 'ftn',
+  },
+  {
+    group: 'tendency',
+    key: 'boxRate',
+    short: 'BOX 8+ %',
+    label: 'Stacked Box',
+    description: 'Anteil der gegnerischen Läufe gegen acht oder mehr Verteidiger nahe der Line of Scrimmage (in der „Box“) – ein Zeichen, dass die Defense den Lauf erwartet.',
+    kind: 'rate',
+    offenseHigherIsBetter: null,
+    only: 'def',
+    source: 'ftn',
   },
 ]
 
-export function metricsFor(side: AdvancedSide): AdvancedMetric[] {
-  return ADVANCED_METRICS.filter((m) => side === 'off' || !m.offenseOnly)
+/** Ob es im Saisonteil Werte zu einer Kennzahl gibt (für die Seite, auf der sie steht) */
+export function hasValues(stats: AdvancedSeasonStats, metric: AdvancedMetric, side: AdvancedSide = metric.only ?? 'off'): boolean {
+  return stats.teams.some((t) => t[side][metric.key] !== undefined)
+}
+
+/**
+ * Die Kennzahlen einer Gruppe für eine Seite. Mit `stats` fehlen die aus Zusatzquellen,
+ * zu denen es keine Werte gibt – etwa vor dem ersten FTN-Charting einer Saison.
+ */
+export function metricsFor(side: AdvancedSide, group: AdvancedGroup, stats?: AdvancedSeasonStats): AdvancedMetric[] {
+  return ADVANCED_METRICS.filter(
+    (m) => m.group === group && (!m.only || m.only === side) && (!m.source || !stats || hasValues(stats, m, side)),
+  )
+}
+
+/** Ob eine Zusatzquelle im Saisonteil Werte geliefert hat */
+export function sourceUsed(stats: AdvancedSeasonStats, source: AdvancedSource): boolean {
+  return ADVANCED_METRICS.some((m) => m.source === source && hasValues(stats, m))
 }
 
 /** Richtung für eine Seite: Was bei der Offense gut ist, ist bei der Defense schlecht. */
@@ -143,6 +385,10 @@ export function formatAdvanced(metric: AdvancedMetric, value: number | undefined
       return withUnit ? formatPercent(value * 100, 1) : formatDecimal(value * 100)
     case 'delta':
       return `${formatSignedDecimal(value * 100, 1)}${withUnit ? ' %' : ''}`
+    case 'count':
+      return formatDecimal(value, 2)
+    case 'seconds':
+      return `${formatDecimal(value, 2)}${withUnit ? ' s' : ''}`
   }
 }
 
