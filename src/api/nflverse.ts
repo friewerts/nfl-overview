@@ -61,6 +61,9 @@ function normalizeSide(raw: Raw): AdvancedSideStats {
     rzTd: value(raw?.rzTd),
     sackRate: value(raw?.sackRate),
     proe: value(raw?.proe),
+    pressureRate: value(raw?.pressureRate),
+    sacksPerPressure: value(raw?.sacksPerPressure),
+    timeToThrow: value(raw?.timeToThrow),
     charted: value(raw?.charted),
     paRate: value(raw?.paRate),
     paEpa: value(raw?.paEpa),
@@ -88,6 +91,7 @@ export function normalizeAdvancedStats(raw: Raw): AdvancedStats {
       throughWeek: count(entry?.throughWeek),
       games: count(entry?.games),
       ftnGames: value(entry?.ftnGames),
+      pressureGames: value(entry?.pressureGames),
       teams: Object.entries((entry?.teams ?? {}) as Record<string, Raw>)
         .filter(([id]) => teamById(id))
         .map(([id, team]) => ({

@@ -31,6 +31,15 @@ describe('normalizeAdvancedStats', () => {
     expect(kc.def.paRate).toBeUndefined()
   })
 
+  it('liest Pressures und Time to Throw', () => {
+    expect(data.seasonTypes[0]!.pressureGames).toBe(192)
+    const [kc, lv] = data.seasonTypes[0]!.teams
+    expect(kc!.off).toMatchObject({ pressureRate: 0.1946, sacksPerPressure: 0.1628, timeToThrow: 2.7125 })
+    expect(kc!.def).toMatchObject({ pressureRate: 0.1909, sacksPerPressure: 0.2976 })
+    expect(kc!.def.timeToThrow).toBeUndefined()
+    expect(lv!.off.timeToThrow).toBe(2.9354)
+  })
+
   it('macht aus null keinen Wert und aus Unsinn keine Zahl', () => {
     const team = { games: 1, off: { plays: 0, epa: null, sr: 'viel' }, def: {} }
     const parsed = normalizeAdvancedStats({
@@ -48,6 +57,10 @@ describe('normalizeAdvancedStats', () => {
     expect(parsed.seasonTypes[0]!.ftnGames).toBeUndefined()
     expect(off.charted).toBeUndefined()
     expect(off.paRate).toBeUndefined()
+    // ohne Pressures und Next Gen Stats auch keine Werte daraus
+    expect(parsed.seasonTypes[0]!.pressureGames).toBeUndefined()
+    expect(off.pressureRate).toBeUndefined()
+    expect(off.timeToThrow).toBeUndefined()
   })
 
   it('lehnt ein fremdes Format ab', () => {

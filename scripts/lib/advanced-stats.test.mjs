@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   COLUMNS,
   FTN_COLUMNS,
+  NGS_COLUMNS,
+  PFR_COLUMNS,
   createAggregator,
   createCsvParser,
   createFtnIndex,
+  createNgsIndex,
   createPlayParser,
+  createPressureIndex,
   createTeamResolver,
   currentSeason,
 } from './advanced-stats.mjs'
@@ -240,18 +244,31 @@ describe('createAggregator', () => {
     expect(a.plays).toBe(0)
   })
 
-  it('lässt die Tendenzen ohne FTN-Charting weg', () => {
-    expect(data).not.toHaveProperty('ftn')
+  it('lässt Werte aus Zusatzquellen ohne die Quellen weg', () => {
+    for (const key of ['ftn', 'pfr', 'ngs']) expect(data).not.toHaveProperty(key)
     expect(reg).not.toHaveProperty('ftnGames')
-    expect(kc.off).not.toHaveProperty('charted')
-    expect(kc.off).not.toHaveProperty('paRate')
+    expect(reg).not.toHaveProperty('pressureGames')
+    for (const key of ['charted', 'paRate', 'pressureRate', 'sacksPerPressure', 'timeToThrow']) expect(kc.off).not.toHaveProperty(key)
     expect(kc.def).not.toHaveProperty('blitzRate')
   })
 })
 
 /* ------------------------------------------------------------------ */
 
-/** FTN-Charting-CSV mit neutralen Vorgaben; Spalten in anderer Reihenfolge als FTN_COLUMNS */
+/** CSV mit Kopfzeile; die Spalten stehen hinter einer fremden und in umgekehrter Reihenfolge */
+function csv(columns, rows, defaults) {
+  const header = ['extra', ...[...columns].reverse()]
+  const lines = rows.map((row) => header.map((name) => ({ ...defaults, ...row })[name] ?? '').join(','))
+  return `${[header.join(','), ...lines].join('\n')}\n`
+}
+
+function load(index, text) {
+  index.push(text)
+  index.end()
+  return index
+}
+
+/** FTN-Charting mit neutralen Vorgaben */
 function ftnIndex(rows) {
   const defaults = {
     nflverse_game_id: '2026_01_LV_KC',
@@ -265,12 +282,17 @@ function ftnIndex(rows) {
     n_blitzers: '0',
     n_pass_rushers: '4',
   }
-  const header = ['ftn_game_id', ...[...FTN_COLUMNS].reverse(), 'date_pulled']
-  const lines = rows.map((row) => header.map((name) => ({ ...defaults, ...row })[name] ?? '').join(','))
-  const index = createFtnIndex()
-  index.push(`${[header.join(','), ...lines].join('\n')}\n`)
-  index.end()
-  return index
+  return load(createFtnIndex(), csv(FTN_COLUMNS, rows, defaults))
+}
+
+/** PFR-Advanced-Stats (pro QB und Spiel), Vorgabe: KC im Spiel gegen LV */
+function pressureIndex(rows) {
+  return load(createPressureIndex(), csv(PFR_COLUMNS, rows, { game_id: '2026_01_LV_KC', team: 'KC' }))
+}
+
+/** Next Gen Stats (pro QB und Woche), Vorgabe: KC in der Regular Season 2026 */
+function ngsIndex(rows, resolveTeam = resolve) {
+  return load(createNgsIndex(resolveTeam, 2026), csv(NGS_COLUMNS, rows, { season: '2026', season_type: 'REG', team_abbr: 'KC' }))
 }
 
 describe('createFtnIndex', () => {
@@ -382,5 +404,114 @@ describe('createAggregator mit FTN-Charting', () => {
     expect(wsh.def.charted).toBe(0)
     expect(wsh.def).toMatchObject({ blitzRate: null, blitzEpa: null, avgRushers: null, boxRate: null })
     expect(lv.off).toMatchObject({ charted: 0, paRate: null, motionRate: null })
+  })
+})
+
+describe('createPressureIndex', () => {
+  it('summiert die Quarterbacks eines Teams pro Spiel', () => {
+    const index = pressureIndex([
+      { times_pressured: '8', times_sacked: '3' },
+      // Backup-QB im selben Spiel
+      { times_pressured: '2', times_sacked: '0' },
+      { team: 'LV', times_pressured: '5', times_sacked: '1' },
+    ])
+    expect(index.size).toBe(2)
+    expect(index.get('2026_01_LV_KC', 'KC')).toMatchObject({ pressured: 10, sacked: 3 })
+    expect(index.get('2026_01_LV_KC', 'LV')).toMatchObject({ pressured: 5, sacked: 1 })
+    expect(index.get('2026_02_KC_WSH', 'KC')).toBeUndefined()
+  })
+
+  it('verwirft Team-Spiele mit unplausiblen Werten ganz', () => {
+    const index = pressureIndex([
+      { times_pressured: '8', times_sacked: '3' },
+      { times_pressured: 'NA', times_sacked: '0' },
+      // Sacks sind Teil der Pressures – mehr Sacks als Pressures kann nicht sein
+      { team: 'LV', times_pressured: '2', times_sacked: '3' },
+    ])
+    expect(index.get('2026_01_LV_KC', 'KC')).toBeUndefined()
+    expect(index.get('2026_01_LV_KC', 'LV')).toBeUndefined()
+  })
+
+  it('bricht ab, wenn eine benötigte Spalte fehlt', () => {
+    expect(() => createPressureIndex().push('game_id,team,times_sacked\n')).toThrow(/Spalten fehlen in der PFR-CSV.*times_pressured/)
+  })
+})
+
+describe('createNgsIndex', () => {
+  it('gewichtet die Wochenwerte nach Pässen – ohne Woche 0, andere Saisons und unplausible Werte', () => {
+    const index = ngsIndex(
+      [
+        { week: '1', avg_time_to_throw: '2.5', attempts: '30' },
+        { week: '2', avg_time_to_throw: '3.0', attempts: '10' },
+        // Woche 0 enthält die Saisonwerte
+        { week: '0', avg_time_to_throw: '9.0', attempts: '40' },
+        { season: '2025', week: '1', avg_time_to_throw: '9.0', attempts: '40' },
+        { week: '3', avg_time_to_throw: 'NA', attempts: '20' },
+        { week: '4', avg_time_to_throw: '2.9', attempts: '0' },
+        { season_type: 'POST', week: '19', avg_time_to_throw: '2.0', attempts: '20' },
+        { team_abbr: 'LA', week: '1', avg_time_to_throw: '2.8', attempts: '25' },
+        { team_abbr: 'XYZ', week: '1', avg_time_to_throw: '2.8', attempts: '25' },
+      ],
+      createTeamResolver([
+        { id: '12', abbr: 'KC' },
+        { id: '14', abbr: 'LAR' },
+      ]),
+    )
+    expect(index.timeToThrow('2', '12')).toBeCloseTo((2.5 * 30 + 3 * 10) / 40, 6)
+    expect(index.timeToThrow('3', '12')).toBe(2)
+    expect(index.timeToThrow('2', '14')).toBeCloseTo(2.8, 6)
+    expect(index.timeToThrow('2', '13')).toBeUndefined()
+    expect([...index.unknownTeams]).toEqual(['XYZ'])
+  })
+})
+
+describe('createAggregator mit Pressures und Time to Throw', () => {
+  const pfr = pressureIndex([
+    // KC-Offense gegen LV: 2 Pressures, einer davon ein Sack
+    { times_pressured: '2', times_sacked: '1' },
+    // LV-Offense: 1 Pressure ohne Sack
+    { team: 'LV', times_pressured: '1', times_sacked: '0' },
+  ])
+  const ngs = ngsIndex([{ week: '1', avg_time_to_throw: '2.75', attempts: '30' }])
+  const aggregator = createAggregator(resolve, { pfr, ngs })
+  const plays = [
+    // KC: 4 tatsächlich gelaufene Dropbacks (2 Pässe, Sack, Scramble), dazu ein aufgehobener Pass und ein Lauf
+    play({ pass: '1', epa: '0.5' }),
+    play({ pass: '1', epa: '0.2' }),
+    play({ pass: '1', epa: '-1.5', sack: '1' }),
+    play({ play_type: 'run', pass: '1', epa: '0.3' }),
+    play({ play_type: 'no_play', pass: '1', epa: '-0.4' }),
+    play({ play_type: 'run', rush: '1', epa: '0.1' }),
+    // LV: 2 Dropbacks
+    play({ posteam: 'LV', defteam: 'KC', pass: '1', epa: '0.1' }),
+    play({ posteam: 'LV', defteam: 'KC', pass: '1', epa: '-0.1' }),
+    // Spiel ohne PFR-Daten: zählt nicht für die Quote
+    play({ game_id: '2026_02_KC_WSH', week: '2', defteam: 'WSH', pass: '1', epa: '0.4' }),
+  ]
+  for (const p of plays) aggregator.add(p)
+  const data = aggregator.result({ season: 2026, generatedAt: 'jetzt', pfrUpdatedAt: 'gestern', ngsUpdatedAt: 'heute' })
+  const reg = data.seasonTypes['2']
+  const kc = reg.teams['12']
+  const lv = reg.teams['13']
+
+  it('vermerkt die Quellen und die Spiele mit Pressures', () => {
+    expect(data.pfr).toEqual({ source: 'Pro Football Reference via nflverse', updatedAt: 'gestern' })
+    expect(data.ngs).toEqual({ source: 'NFL Next Gen Stats via nflverse', updatedAt: 'heute' })
+    expect(data).not.toHaveProperty('ftn')
+    expect(reg).toMatchObject({ games: 2, pressureGames: 1 })
+  })
+
+  it('rechnet Pressures pro gelaufenem Dropback, nur in Spielen mit PFR-Daten', () => {
+    expect(kc.off).toMatchObject({ pressureRate: 0.5, sacksPerPressure: 0.5 })
+    expect(lv.def).toMatchObject({ pressureRate: 0.5, sacksPerPressure: 0.5 })
+    expect(lv.off).toMatchObject({ pressureRate: 0.5, sacksPerPressure: 0 })
+    expect(kc.def).toMatchObject({ pressureRate: 0.5, sacksPerPressure: 0 })
+    expect(reg.teams['28'].def).toMatchObject({ pressureRate: null, sacksPerPressure: null })
+  })
+
+  it('übernimmt die Time to Throw nur für die Offense', () => {
+    expect(kc.off.timeToThrow).toBe(2.75)
+    expect(lv.off.timeToThrow).toBeNull()
+    expect(kc.def).not.toHaveProperty('timeToThrow')
   })
 })

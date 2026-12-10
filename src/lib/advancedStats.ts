@@ -3,8 +3,9 @@
  * und Wertung – gemeinsam genutzt von den Team-Rankings und der Team-Seite.
  * Wie die Werte berechnet werden, steht in scripts/lib/advanced-stats.mjs.
  *
- * Zwei Gruppen: Effizienz (EPA, Success Rate & Co. – alles mit Wertung) und
- * Tendenzen (Spielweise: PROE und das FTN-Charting – Quoten ohne Wertung).
+ * Zwei Gruppen: Effizienz (EPA, Success Rate, Pressure & Co. – alles mit Wertung) und
+ * Tendenzen (Spielweise: PROE, Time to Throw und das FTN-Charting – meist ohne Wertung).
+ * Neben den Play-by-Play-Daten gibt es drei Zusatzquellen, die auch fehlen können.
  */
 import type { AdvancedSeasonStats, AdvancedSideStats, AdvancedStats, AdvancedTeamStats } from '../api/types'
 import { formatDecimal, formatPercent, formatSignedDecimal } from './format'
@@ -13,6 +14,9 @@ import { rankAmong, type Direction } from './ranking'
 export type AdvancedSide = 'off' | 'def'
 
 export type AdvancedGroup = 'efficiency' | 'tendency'
+
+/** Zusatzquellen neben den Play-by-Play-Daten: FTN-Charting, Pro Football Reference, Next Gen Stats */
+export type AdvancedSource = 'ftn' | 'pfr' | 'ngs'
 
 export type AdvancedMetricKey = keyof Pick<
   AdvancedSideStats,
@@ -26,7 +30,10 @@ export type AdvancedMetricKey = keyof Pick<
   | 'cpoe'
   | 'rzTd'
   | 'sackRate'
+  | 'pressureRate'
+  | 'sacksPerPressure'
   | 'proe'
+  | 'timeToThrow'
   | 'paRate'
   | 'paEpa'
   | 'noPaEpa'
@@ -50,14 +57,14 @@ export interface AdvancedMetric {
   /** Bezeichnung auf der Team-Seite und im Glossar */
   label: string
   description: string
-  /** epa: Punkte pro Play · rate: Anteil · delta: Abweichung in Prozentpunkten · count: Anzahl im Schnitt */
-  kind: 'epa' | 'rate' | 'delta' | 'count'
+  /** epa: Punkte pro Play · rate: Anteil · delta: Abweichung in Prozentpunkten · count: Anzahl im Schnitt · seconds: Sekunden */
+  kind: 'epa' | 'rate' | 'delta' | 'count' | 'seconds'
   /** Wertung aus Sicht der Offense, die Defense ist das Spiegelbild; null = Tendenz ohne Wertung */
   offenseHigherIsBetter: Direction
   /** nur für diese Seite */
   only?: AdvancedSide
-  /** aus dem FTN-Charting – gibt es nur, wenn die Datei es enthält */
-  ftn?: boolean
+  /** aus einer Zusatzquelle – gibt es nur, wenn sie Werte geliefert hat */
+  source?: AdvancedSource
 }
 
 export const ADVANCED_METRICS: AdvancedMetric[] = [
@@ -154,6 +161,27 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     offenseHigherIsBetter: false,
   },
   {
+    group: 'efficiency',
+    key: 'pressureRate',
+    short: 'PRESSURE %',
+    label: 'Pressure-Quote',
+    description:
+      'Anteil der Dropbacks, bei denen der Quarterback unter Druck gerät – gehetzt, getroffen oder zu Boden gebracht. Laut Charting von Pro Football Reference.',
+    kind: 'rate',
+    offenseHigherIsBetter: false,
+    source: 'pfr',
+  },
+  {
+    group: 'efficiency',
+    key: 'sacksPerPressure',
+    short: 'SACK/PRESS %',
+    label: 'Sacks pro Pressure',
+    description: 'Anteil der Pressures, die in einem Sack enden – wie gut sich der Quarterback befreit bzw. wie oft die Defense den Druck vollendet.',
+    kind: 'rate',
+    offenseHigherIsBetter: false,
+    source: 'pfr',
+  },
+  {
     group: 'tendency',
     key: 'proe',
     short: 'PROE',
@@ -166,6 +194,18 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
   },
   {
     group: 'tendency',
+    key: 'timeToThrow',
+    short: 'TTT',
+    label: 'Time to Throw',
+    description:
+      'Wie viele Sekunden der Quarterback im Schnitt vom Snap bis zum Wurf braucht – ohne Sacks, nach Pässen gewichtet. Laut NFL Next Gen Stats.',
+    kind: 'seconds',
+    offenseHigherIsBetter: null,
+    only: 'off',
+    source: 'ngs',
+  },
+  {
+    group: 'tendency',
     key: 'paRate',
     short: 'PA %',
     label: 'Play-Action-Quote',
@@ -173,7 +213,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     kind: 'rate',
     offenseHigherIsBetter: null,
     only: 'off',
-    ftn: true,
+    source: 'ftn',
   },
   {
     group: 'tendency',
@@ -184,7 +224,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     kind: 'epa',
     offenseHigherIsBetter: true,
     only: 'off',
-    ftn: true,
+    source: 'ftn',
   },
   {
     group: 'tendency',
@@ -195,7 +235,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     kind: 'epa',
     offenseHigherIsBetter: true,
     only: 'off',
-    ftn: true,
+    source: 'ftn',
   },
   {
     group: 'tendency',
@@ -206,7 +246,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     kind: 'rate',
     offenseHigherIsBetter: null,
     only: 'off',
-    ftn: true,
+    source: 'ftn',
   },
   {
     group: 'tendency',
@@ -217,7 +257,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     kind: 'rate',
     offenseHigherIsBetter: null,
     only: 'off',
-    ftn: true,
+    source: 'ftn',
   },
   {
     group: 'tendency',
@@ -228,7 +268,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     kind: 'rate',
     offenseHigherIsBetter: null,
     only: 'off',
-    ftn: true,
+    source: 'ftn',
   },
   {
     group: 'tendency',
@@ -239,7 +279,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     kind: 'rate',
     offenseHigherIsBetter: null,
     only: 'off',
-    ftn: true,
+    source: 'ftn',
   },
   {
     group: 'tendency',
@@ -250,7 +290,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     kind: 'rate',
     offenseHigherIsBetter: null,
     only: 'off',
-    ftn: true,
+    source: 'ftn',
   },
   {
     group: 'tendency',
@@ -261,7 +301,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     kind: 'rate',
     offenseHigherIsBetter: null,
     only: 'def',
-    ftn: true,
+    source: 'ftn',
   },
   {
     group: 'tendency',
@@ -272,7 +312,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     kind: 'epa',
     offenseHigherIsBetter: true,
     only: 'def',
-    ftn: true,
+    source: 'ftn',
   },
   {
     group: 'tendency',
@@ -283,7 +323,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     kind: 'epa',
     offenseHigherIsBetter: true,
     only: 'def',
-    ftn: true,
+    source: 'ftn',
   },
   {
     group: 'tendency',
@@ -294,7 +334,7 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     kind: 'count',
     offenseHigherIsBetter: null,
     only: 'def',
-    ftn: true,
+    source: 'ftn',
   },
   {
     group: 'tendency',
@@ -305,18 +345,28 @@ export const ADVANCED_METRICS: AdvancedMetric[] = [
     kind: 'rate',
     offenseHigherIsBetter: null,
     only: 'def',
-    ftn: true,
+    source: 'ftn',
   },
 ]
 
-/** Die Kennzahlen einer Gruppe für eine Seite – die aus dem FTN-Charting nur mit `ftn` */
-export function metricsFor(side: AdvancedSide, group: AdvancedGroup, { ftn = false } = {}): AdvancedMetric[] {
-  return ADVANCED_METRICS.filter((m) => m.group === group && (!m.only || m.only === side) && (ftn || !m.ftn))
+/** Ob es im Saisonteil Werte zu einer Kennzahl gibt (für die Seite, auf der sie steht) */
+export function hasValues(stats: AdvancedSeasonStats, metric: AdvancedMetric, side: AdvancedSide = metric.only ?? 'off'): boolean {
+  return stats.teams.some((t) => t[side][metric.key] !== undefined)
 }
 
-/** Ob ein Saisonteil Tendenzen aus dem FTN-Charting enthält */
-export function hasFtn(stats: AdvancedSeasonStats | undefined): boolean {
-  return (stats?.ftnGames ?? 0) > 0
+/**
+ * Die Kennzahlen einer Gruppe für eine Seite. Mit `stats` fehlen die aus Zusatzquellen,
+ * zu denen es keine Werte gibt – etwa vor dem ersten FTN-Charting einer Saison.
+ */
+export function metricsFor(side: AdvancedSide, group: AdvancedGroup, stats?: AdvancedSeasonStats): AdvancedMetric[] {
+  return ADVANCED_METRICS.filter(
+    (m) => m.group === group && (!m.only || m.only === side) && (!m.source || !stats || hasValues(stats, m, side)),
+  )
+}
+
+/** Ob eine Zusatzquelle im Saisonteil Werte geliefert hat */
+export function sourceUsed(stats: AdvancedSeasonStats, source: AdvancedSource): boolean {
+  return ADVANCED_METRICS.some((m) => m.source === source && hasValues(stats, m))
 }
 
 /** Richtung für eine Seite: Was bei der Offense gut ist, ist bei der Defense schlecht. */
@@ -337,6 +387,8 @@ export function formatAdvanced(metric: AdvancedMetric, value: number | undefined
       return `${formatSignedDecimal(value * 100, 1)}${withUnit ? ' %' : ''}`
     case 'count':
       return formatDecimal(value, 2)
+    case 'seconds':
+      return `${formatDecimal(value, 2)}${withUnit ? ' s' : ''}`
   }
 }
 

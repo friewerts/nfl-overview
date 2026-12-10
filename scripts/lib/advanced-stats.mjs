@@ -1,9 +1,11 @@
 /**
  * Advanced Stats aus den Play-by-Play-Daten von nflverse (EPA-Modell von nflfastR):
  * EPA, Success Rate & Co. pro Team – für die Offense und die Defense (zugelassene
- * Werte), getrennt nach Regular Season und Playoffs. Dazu Tendenzen aus dem
- * FTN-Charting (FTN Data via nflverse, CC BY-SA 4.0), über Spiel- und Play-ID mit
- * den Play-by-Play-Daten verknüpft.
+ * Werte), getrennt nach Regular Season und Playoffs. Dazu, jeweils über nflverse:
+ * - Tendenzen aus dem FTN-Charting (FTN Data, CC BY-SA 4.0), über Spiel- und Play-ID
+ *   mit den Play-by-Play-Daten verknüpft,
+ * - Pressures aus den Advanced Stats von Pro Football Reference (pro QB und Spiel),
+ * - Time to Throw aus den NFL Next Gen Stats (pro QB und Woche).
  *
  * Reine Funktionen ohne Netzwerk und Dateisystem. Das CLI steht in
  * scripts/update-advanced-stats.mjs, die Tests in advanced-stats.test.mjs.
@@ -31,6 +33,16 @@
  *   enthalten Tippfehler wie 56). Dazu EPA beim Blitz bzw. ohne und die Pass-Rusher
  *   im Schnitt.
  * - Box 8+ (Defense): Anteil der Läufe gegen acht oder mehr Verteidiger in der Box.
+ *
+ * Pressure (PFR), nur über Team-Spiele mit PFR-Daten:
+ * - Pressure-Quote: Pressures (gehetzt, getroffen oder gesackt) pro Dropback – gezählt
+ *   werden die tatsächlich gelaufenen Dropbacks inkl. Sacks und Scrambles. Die Defense
+ *   bekommt die Werte der gegnerischen Quarterbacks: Summiert man die Pressures der
+ *   einzelnen Verteidiger, zählen Plays mit zwei Verteidigern doppelt.
+ * - Sacks pro Pressure: Anteil der Pressures, die in einem Sack enden.
+ *
+ * Time to Throw (NGS, nur Offense): Sekunden vom Snap bis zum Wurf, gemittelt über die
+ * Wochenwerte der Quarterbacks (NGS führt sie ab 15 Pässen) und nach Pässen gewichtet.
  */
 
 /** Version des JSON-Formats – die App liest nur diese */
@@ -286,6 +298,106 @@ export function createFtnIndex() {
 }
 
 /* ------------------------------------------------------------------ */
+/* Pressure (Pro Football Reference) und Time to Throw (Next Gen Stats)  */
+/* ------------------------------------------------------------------ */
+
+/** Spalten der PFR-Advanced-Stats zum Passspiel (pro QB und Spiel), die die Auswertung liest */
+export const PFR_COLUMNS = ['game_id', 'team', 'times_pressured', 'times_sacked']
+
+/** Anzahl: nur ganze Zahlen ab 0 */
+function count(value) {
+  const n = num(value)
+  return n !== undefined && Number.isInteger(n) && n >= 0 ? n : undefined
+}
+
+/**
+ * Liest die PFR-Advanced-Stats (pro QB und Spiel) in einen Index Spiel+Team → Pressures
+ * und Sacks aller Quarterbacks des Teams. Ist ein Wert unplausibel, zählt das ganze
+ * Team-Spiel nicht – lieber keine Quote als eine zu niedrige.
+ */
+export function createPressureIndex() {
+  const teamGames = new Map()
+  const parser = createColumnParser(PFR_COLUMNS, 'PFR-CSV', (row) => {
+    if (!row.game_id || !row.team) return
+    const key = `${row.game_id}|${row.team}`
+    let entry = teamGames.get(key)
+    if (!entry) {
+      entry = { pressured: 0, sacked: 0, valid: true }
+      teamGames.set(key, entry)
+    }
+    const pressured = count(row.times_pressured)
+    const sacked = count(row.times_sacked)
+    // Sacks sind Teil der Pressures
+    if (pressured === undefined || sacked === undefined || sacked > pressured) {
+      entry.valid = false
+      return
+    }
+    entry.pressured += pressured
+    entry.sacked += sacked
+  })
+  return {
+    push: (chunk) => parser.push(chunk),
+    end: () => parser.end(),
+    /** Pressures eines Teams (nflverse-Kürzel wie in den Play-by-Play-Daten) in einem Spiel */
+    get(gameId, team) {
+      const entry = teamGames.get(`${gameId}|${team}`)
+      return entry?.valid ? entry : undefined
+    },
+    get size() {
+      return teamGames.size
+    },
+  }
+}
+
+/** Spalten der Next Gen Stats zum Passspiel (pro QB und Woche), die die Auswertung liest */
+export const NGS_COLUMNS = ['season', 'season_type', 'week', 'team_abbr', 'avg_time_to_throw', 'attempts']
+
+/**
+ * Liest die Next Gen Stats (alle Saisons, pro QB und Woche) und sammelt die Time to Throw
+ * einer Saison je Saisonteil und Team, gewichtet nach Passversuchen. Woche 0 enthält die
+ * Saisonwerte und zählt nicht.
+ */
+export function createNgsIndex(resolveTeam, season) {
+  const teams = new Map()
+  const unknownTeams = new Set()
+  const parser = createColumnParser(NGS_COLUMNS, 'Next-Gen-Stats-CSV', (row) => {
+    if (num(row.season) !== season) return
+    const seasonType = SEASON_TYPES[row.season_type]
+    const week = num(row.week)
+    const seconds = num(row.avg_time_to_throw)
+    const attempts = count(row.attempts)
+    if (!seasonType || !week || seconds === undefined || seconds <= 0 || seconds > 10 || !attempts) return
+    const teamId = resolveTeam(row.team_abbr)
+    if (!teamId) {
+      unknownTeams.add(row.team_abbr)
+      return
+    }
+    const key = `${seasonType}|${teamId}`
+    let entry = teams.get(key)
+    if (!entry) {
+      entry = { seconds: 0, attempts: 0 }
+      teams.set(key, entry)
+    }
+    entry.seconds += seconds * attempts
+    entry.attempts += attempts
+  })
+  return {
+    push: (chunk) => parser.push(chunk),
+    end: () => parser.end(),
+    /** Time to Throw eines Teams (ESPN-ID) im Saisonteil ("2" oder "3") */
+    timeToThrow(seasonType, teamId) {
+      const entry = teams.get(`${seasonType}|${teamId}`)
+      return entry ? entry.seconds / entry.attempts : undefined
+    },
+    /** NGS-Kürzel ohne ESPN-Gegenstück (sollte leer bleiben) */
+    unknownTeams,
+    get size() {
+      return teams.size
+    },
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Aggregation                                                          */
 /* ------------------------------------------------------------------ */
 
@@ -336,6 +448,10 @@ function createSide() {
     noBlitzEpa: 0,
     boxKnown: 0,
     stackedBoxes: 0,
+    // Pressure (PFR)
+    pressureDropbacks: 0,
+    pressured: 0,
+    pressureSacks: 0,
   }
 }
 
@@ -376,12 +492,18 @@ function addChart(side, chart, epa, isDropback) {
   }
 }
 
-/** Zählt ein Play für eine Seite (Offense des Ballbesitzers bzw. Defense des Gegners). */
-function addPlay(side, p, chart) {
+/**
+ * Zählt ein Play für eine Seite (Offense des Ballbesitzers bzw. Defense des Gegners).
+ * `chart`: FTN-Charting des Plays · `pressureCovered`: PFR hat Pressures zu dem Spiel.
+ */
+function addPlay(side, p, chart, pressureCovered) {
   if (p.two_point_attempt === '1') return
   const isDropback = p.pass === '1'
   const isRush = p.rush === '1' && !isDropback
   const epa = num(p.epa)
+
+  // Tatsächlich gelaufene Dropbacks – so zählt auch PFR
+  if (pressureCovered && isDropback && p.play_type !== 'no_play') side.pressureDropbacks++
 
   if ((isDropback || isRush) && epa !== undefined) {
     const success = epa > 0 ? 1 : 0
@@ -453,7 +575,7 @@ function ratio(numerator, denominator) {
 }
 
 /** Kennzahlen einer Seite; fehlende Werte sind `null` (unbekannt ist nicht 0). */
-function summarize(side, { offense, withFtn }) {
+function summarize(side, { offense, withFtn, withPfr }) {
   const stats = {
     plays: side.plays,
     epa: ratio(side.epa, side.plays),
@@ -472,6 +594,10 @@ function summarize(side, { offense, withFtn }) {
     sackRate: ratio(side.sacks, side.passPlays),
   }
   if (offense) stats.proe = ratio(side.neutralDropbacks - side.neutralXpass, side.neutralPlays)
+  if (withPfr) {
+    stats.pressureRate = ratio(side.pressured, side.pressureDropbacks)
+    stats.sacksPerPressure = ratio(side.pressureSacks, side.pressured)
+  }
   if (!withFtn) return stats
 
   stats.charted = side.charted
@@ -500,14 +626,17 @@ function summarize(side, { offense, withFtn }) {
 
 /**
  * Sammelt Plays und fasst sie pro Saisonteil und Team zusammen.
- * `resolveTeam` übersetzt nflverse-Kürzel in ESPN-Team-IDs; mit `ftn` (aus
- * {@link createFtnIndex}) kommen die Tendenzen dazu.
+ * `resolveTeam` übersetzt nflverse-Kürzel in ESPN-Team-IDs. Optional kommen dazu:
+ * `ftn` ({@link createFtnIndex}) für die Tendenzen, `pfr` ({@link createPressureIndex})
+ * für die Pressures und `ngs` ({@link createNgsIndex}) für die Time to Throw.
  */
-export function createAggregator(resolveTeam, { ftn } = {}) {
-  /** seasonType → { throughWeek, games, ftnGames, teams: Map<teamId, { games, off, def }> } */
+export function createAggregator(resolveTeam, { ftn, pfr, ngs } = {}) {
+  /** seasonType → { throughWeek, games, ftnGames, pressureGames, teams: Map<teamId, { games, off, def }> } */
   const seasonTypes = new Map()
   const unknownTeams = new Set()
   const seasons = new Set()
+  /** Team-Spiele, deren Pressures schon gezählt sind */
+  const pressureCounted = new Set()
   let plays = 0
 
   const team = (entry, id) => {
@@ -535,7 +664,7 @@ export function createAggregator(resolveTeam, { ftn } = {}) {
 
       let entry = seasonTypes.get(seasonType)
       if (!entry) {
-        entry = { throughWeek: 0, games: new Set(), ftnGames: new Set(), teams: new Map() }
+        entry = { throughWeek: 0, games: new Set(), ftnGames: new Set(), pressureGames: new Set(), teams: new Map() }
         seasonTypes.set(seasonType, entry)
       }
       entry.games.add(play.game_id)
@@ -548,8 +677,21 @@ export function createAggregator(resolveTeam, { ftn } = {}) {
       defense.games.add(play.game_id)
       const chart = ftn?.get(play.game_id, play.play_id)
       if (chart) entry.ftnGames.add(play.game_id)
-      addPlay(offense.off, play, chart)
-      addPlay(defense.def, play, chart)
+      // Pressures gibt es pro Team-Spiel: einmal zählen, für die Offense und die Defense des Gegners
+      const pressure = pfr?.get(play.game_id, play.posteam)
+      if (pressure) {
+        entry.pressureGames.add(play.game_id)
+        const teamGame = `${play.game_id}|${play.posteam}`
+        if (!pressureCounted.has(teamGame)) {
+          pressureCounted.add(teamGame)
+          for (const side of [offense.off, defense.def]) {
+            side.pressured += pressure.pressured
+            side.pressureSacks += pressure.sacked
+          }
+        }
+      }
+      addPlay(offense.off, play, chart, Boolean(pressure))
+      addPlay(defense.def, play, chart, Boolean(pressure))
     },
 
     /** nflverse-Kürzel ohne ESPN-Gegenstück (sollte leer bleiben) */
@@ -560,22 +702,29 @@ export function createAggregator(resolveTeam, { ftn } = {}) {
       return plays
     },
 
-    result({ season, generatedAt, sourceUpdatedAt, ftnUpdatedAt }) {
+    result({ season, generatedAt, sourceUpdatedAt, ftnUpdatedAt, pfrUpdatedAt, ngsUpdatedAt }) {
       const withFtn = Boolean(ftn)
+      const withPfr = Boolean(pfr)
       const output = {}
       for (const [seasonType, entry] of [...seasonTypes].sort(([a], [b]) => a.localeCompare(b))) {
         const teams = {}
         for (const [id, t] of [...entry.teams].sort(([a], [b]) => Number(a) - Number(b))) {
+          const off = summarize(t.off, { offense: true, withFtn, withPfr })
+          if (ngs) {
+            const seconds = ngs.timeToThrow(seasonType, id)
+            off.timeToThrow = seconds === undefined ? null : round(seconds)
+          }
           teams[id] = {
             games: t.games.size,
-            off: summarize(t.off, { offense: true, withFtn }),
-            def: summarize(t.def, { offense: false, withFtn }),
+            off,
+            def: summarize(t.def, { offense: false, withFtn, withPfr }),
           }
         }
         output[seasonType] = {
           throughWeek: entry.throughWeek,
           games: entry.games.size,
           ...(withFtn && { ftnGames: entry.ftnGames.size }),
+          ...(withPfr && { pressureGames: entry.pressureGames.size }),
           teams,
         }
       }
@@ -586,6 +735,8 @@ export function createAggregator(resolveTeam, { ftn } = {}) {
         generatedAt,
         sourceUpdatedAt: sourceUpdatedAt ?? null,
         ...(withFtn && { ftn: { source: 'FTN Data via nflverse', license: 'CC BY-SA 4.0', updatedAt: ftnUpdatedAt ?? null } }),
+        ...(withPfr && { pfr: { source: 'Pro Football Reference via nflverse', updatedAt: pfrUpdatedAt ?? null } }),
+        ...(ngs && { ngs: { source: 'NFL Next Gen Stats via nflverse', updatedAt: ngsUpdatedAt ?? null } }),
         seasonTypes: output,
       }
     },

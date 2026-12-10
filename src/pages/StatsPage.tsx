@@ -5,7 +5,7 @@ import { AdvancedStatsError } from '../api/nflverse'
 import { useAdvancedStats, useLeaders, useTeamStats } from '../api/queries'
 import type { TeamStatKey } from '../api/normalize'
 import type { AdvancedTeamStats, LeaderCategory, TeamStatLine } from '../api/types'
-import { AdvancedGlossary, AdvancedStatsSource, FtnSource } from '../components/AdvancedStatsInfo'
+import { AdvancedGlossary, AdvancedSources } from '../components/AdvancedStatsInfo'
 import { ChevronDownIcon, SparklesIcon } from '../components/icons'
 import { Headshot, TeamLogo } from '../components/TeamLogo'
 import { EmptyState, ErrorState, PageHeader, ScrollX, SegmentedControl, Skeleton } from '../components/ui'
@@ -15,7 +15,6 @@ import {
   advancedSeason,
   directionFor,
   formatAdvanced,
-  hasFtn,
   metricsFor,
   type AdvancedGroup,
   type AdvancedMetric,
@@ -216,7 +215,7 @@ const BASIC_COLUMNS: Record<Unit, RankingColumn<TeamStatLine>[]> = {
 /** Erste Spalte einer Ansicht – nach ihr wird beim Wechsel sortiert */
 function firstColumn(kind: StatKind, unit: Unit): string {
   if (kind === 'basic') return BASIC_COLUMNS[unit][0]!.key
-  return metricsFor(SIDE[unit], GROUP[kind], { ftn: true })[0]!.key
+  return metricsFor(SIDE[unit], GROUP[kind])[0]!.key
 }
 
 function RankingTable<Row extends { teamId: string }>({
@@ -340,8 +339,8 @@ function AdvancedRanking({
 }) {
   const { data, error, isPending, refetch } = useAdvancedStats()
   const stats = advancedSeason(data, seasonType, season)
-  const ftn = hasFtn(stats)
-  const columns = useMemo(() => metricsFor(SIDE[unit], group, { ftn }).map((m) => advancedColumn(m, SIDE[unit])), [group, unit, ftn])
+  // Spalten aus Zusatzquellen nur, wenn die Quelle Werte geliefert hat
+  const columns = useMemo(() => metricsFor(SIDE[unit], group, stats).map((m) => advancedColumn(m, SIDE[unit])), [group, unit, stats])
   const noun = group === 'tendency' ? 'Tendenzen' : 'Advanced Stats'
 
   if (error && !data) {
@@ -374,17 +373,8 @@ function AdvancedRanking({
         onSort={onSort}
         caption={`${noun} ${unit === 'offense' ? 'Offense' : 'Defense'}`}
       />
-      <div className="space-y-1 px-1 text-xs text-ink-3">
-        <p>
-          <AdvancedStatsSource stats={stats} />
-        </p>
-        {group === 'tendency' && (
-          <p>
-            <FtnSource stats={stats} />
-          </p>
-        )}
-      </div>
-      <AdvancedGlossary groups={[group]} ftn={ftn} />
+      <AdvancedSources stats={stats} groups={[group]} side={SIDE[unit]} className="px-1 text-xs text-ink-3" />
+      <AdvancedGlossary groups={[group]} stats={stats} />
     </div>
   )
 }

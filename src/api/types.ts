@@ -234,6 +234,12 @@ export interface AdvancedSideStats {
   sackRate?: number
   /** Pass Rate over Expected – nur Offense */
   proe?: number
+  /** Pressures pro Dropback (Pro Football Reference) */
+  pressureRate?: number
+  /** Anteil der Pressures, die in einem Sack enden (Pro Football Reference) */
+  sacksPerPressure?: number
+  /** Sekunden vom Snap bis zum Wurf (Next Gen Stats) – nur Offense */
+  timeToThrow?: number
 
   /* Tendenzen aus dem FTN-Charting – fehlen, wenn die Datei keine enthält */
   /** EPA-Plays mit FTN-Charting */
@@ -270,6 +276,8 @@ export interface AdvancedSeasonStats {
   games: number
   /** Spiele mit FTN-Charting – fehlt, wenn die Datei keine Tendenzen enthält */
   ftnGames?: number
+  /** Spiele mit Pressures von Pro Football Reference – fehlt, wenn die Datei keine enthält */
+  pressureGames?: number
   teams: AdvancedTeamStats[]
 }
 

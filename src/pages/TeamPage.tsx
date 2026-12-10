@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router'
 import { useAdvancedStats, useNews, useStandings, useTeamRoster, useTeamSchedule, useTeamStats } from '../api/queries'
 import type { AdvancedSeasonStats, RosterPlayer, ScheduleGame, TeamStatLine } from '../api/types'
 import type { TeamStatKey } from '../api/normalize'
-import { AdvancedGlossary, AdvancedStatsSource, FtnSource } from '../components/AdvancedStatsInfo'
+import { AdvancedGlossary, AdvancedSources } from '../components/AdvancedStatsInfo'
 import { SearchIcon, StarIcon } from '../components/icons'
 import { NewsList } from '../components/NewsList'
 import { Headshot, TeamLogo } from '../components/TeamLogo'
@@ -16,8 +16,8 @@ import {
   advancedSeason,
   directionFor,
   formatAdvanced,
-  hasFtn,
   metricsFor,
+  sourceUsed,
   type AdvancedGroup,
   type AdvancedSide,
 } from '../lib/advancedStats'
@@ -264,8 +264,7 @@ function AdvancedCard({
 }) {
   const mine = stats.teams.find((t) => t.teamId === teamId)
   if (!mine) return null
-  const ftn = hasFtn(stats)
-  const metrics = metricsFor(side, group, { ftn })
+  const metrics = metricsFor(side, group, stats)
   return (
     <section className="card p-4">
       <h3 className="mb-2 text-sm font-semibold">{title}</h3>
@@ -284,7 +283,7 @@ function AdvancedCard({
           ))}
         </dl>
       )}
-      {group === 'tendency' && !ftn && (
+      {group === 'tendency' && !sourceUsed(stats, 'ftn') && (
         <p className="py-2 text-xs text-ink-3">
           {side === 'off' ? 'Play Action, Motion & Co.' : 'Blitz-Quote & Co.'} folgen, sobald das FTN-Charting für diese Saison vorliegt.
         </p>
@@ -336,17 +335,13 @@ function StatsTab({ team }: { team: TeamMeta }) {
       <div className="space-y-1 px-1 text-xs text-ink-3 md:col-span-2">
         <p>Ränge: Platz unter allen 32 Teams (grün = Top 8, rot = Bottom 8) · Regular Season · {line.gamesPlayed} Spiele</p>
         {advancedStats && (
-          <p>
-            Effizienz und Tendenzen: <AdvancedStatsSource stats={advancedStats} />
-          </p>
-        )}
-        {advancedStats && hasFtn(advancedStats) && (
-          <p>
-            <FtnSource stats={advancedStats} /> · Quoten bei den Tendenzen ohne Wertung (1. = höchster Wert)
-          </p>
+          <>
+            <p>Tendenzen ohne Wertung (außer EPA): 1. = höchster Wert</p>
+            <AdvancedSources stats={advancedStats} groups={['efficiency', 'tendency']} ftnPending={false} />
+          </>
         )}
       </div>
-      {advancedStats && <AdvancedGlossary groups={['efficiency', 'tendency']} ftn={hasFtn(advancedStats)} className="md:col-span-2" />}
+      {advancedStats && <AdvancedGlossary groups={['efficiency', 'tendency']} stats={advancedStats} className="md:col-span-2" />}
     </div>
   )
 }

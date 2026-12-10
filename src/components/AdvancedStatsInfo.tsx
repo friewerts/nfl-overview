@@ -1,45 +1,87 @@
 import clsx from 'clsx'
+import type { ReactNode } from 'react'
 import type { AdvancedSeasonStats } from '../api/types'
-import { ADVANCED_METRICS, advancedAsOf, hasFtn, type AdvancedGroup } from '../lib/advancedStats'
+import {
+  ADVANCED_METRICS,
+  advancedAsOf,
+  hasValues,
+  metricsFor,
+  sourceUsed,
+  type AdvancedGroup,
+  type AdvancedSide,
+  type AdvancedSource,
+} from '../lib/advancedStats'
 import { ChevronDownIcon, InfoIcon } from './icons'
 
-const NFLVERSE_URL = 'https://github.com/nflverse/nflverse-data'
-const FTN_URL = 'https://ftndata.com'
+const URLS = {
+  nflverse: 'https://github.com/nflverse/nflverse-data',
+  ftn: 'https://ftndata.com',
+  pfr: 'https://www.pro-football-reference.com',
+  ngs: 'https://nextgenstats.nfl.com',
+}
 
-const linkClass = 'underline underline-offset-2 hover:text-ink'
-
-/** Quellenangabe für die Advanced Stats – die nflverse-Daten stehen unter CC BY 4.0 */
-export function AdvancedStatsSource({ stats }: { stats: AdvancedSeasonStats }) {
+function SourceLink({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <>
-      {advancedAsOf(stats)} · Quelle:{' '}
-      <a href={NFLVERSE_URL} target="_blank" rel="noopener noreferrer" className={linkClass}>
-        nflverse
-      </a>{' '}
-      (Play-by-Play, EPA-Modell von nflfastR, CC BY 4.0), täglich aktualisiert
-    </>
+    <a href={href} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-ink">
+      {children}
+    </a>
   )
 }
 
+function coverage(covered: number | undefined, games: number): string {
+  return covered === games ? `alle ${games} Spiele` : `${covered ?? 0} von ${games} Spielen`
+}
+
 /**
- * Quellenangabe für die Tendenzen aus dem FTN-Charting. Es steht unter CC BY-SA 4.0
- * und verlangt die Nennung „FTN Data via nflverse“; was daraus berechnet wird, steht
- * unter derselben Lizenz.
+ * Quellenangaben der Advanced Stats – nur die Quellen, aus denen gerade Werte zu sehen sind
+ * (Gruppen und, falls angegeben, Seite). Die nflverse-Daten stehen unter CC BY 4.0; das
+ * FTN-Charting unter CC BY-SA 4.0 und verlangt die Nennung „FTN Data via nflverse“, was
+ * daraus berechnet wird, steht unter derselben Lizenz. `ftnPending`: Hinweis, solange das
+ * FTN-Charting fehlt.
  */
-export function FtnSource({ stats }: { stats: AdvancedSeasonStats }) {
-  if (!hasFtn(stats)) return <>Play Action, Motion, Blitz &amp; Co. folgen, sobald das FTN-Charting für diese Saison vorliegt.</>
+export function AdvancedSources({
+  stats,
+  groups,
+  side,
+  ftnPending = true,
+  className,
+}: {
+  stats: AdvancedSeasonStats
+  groups: AdvancedGroup[]
+  side?: AdvancedSide
+  ftnPending?: boolean
+  className?: string
+}) {
+  const sides: AdvancedSide[] = side ? [side] : ['off', 'def']
+  const shown = groups.flatMap((group) => sides.flatMap((s) => metricsFor(s, group, stats)))
+  const uses = (source: AdvancedSource) => shown.some((m) => m.source === source)
   return (
-    <>
-      Charting:{' '}
-      <a href={FTN_URL} target="_blank" rel="noopener noreferrer" className={linkClass}>
-        FTN Data
-      </a>{' '}
-      via{' '}
-      <a href={NFLVERSE_URL} target="_blank" rel="noopener noreferrer" className={linkClass}>
-        nflverse
-      </a>{' '}
-      (CC BY-SA 4.0) · {stats.ftnGames === stats.games ? `alle ${stats.games} Spiele` : `${stats.ftnGames} von ${stats.games} Spielen`}
-    </>
+    <div className={clsx('space-y-1', className)}>
+      <p>
+        {advancedAsOf(stats)} · Quelle: <SourceLink href={URLS.nflverse}>nflverse</SourceLink> (Play-by-Play, EPA-Modell von nflfastR, CC BY
+        4.0), täglich aktualisiert
+      </p>
+      {uses('pfr') && (
+        <p>
+          Pressures: <SourceLink href={URLS.pfr}>Pro Football Reference</SourceLink> via <SourceLink href={URLS.nflverse}>nflverse</SourceLink>{' '}
+          · {coverage(stats.pressureGames, stats.games)}
+        </p>
+      )}
+      {uses('ngs') && (
+        <p>
+          Time to Throw: <SourceLink href={URLS.ngs}>NFL Next Gen Stats</SourceLink> via <SourceLink href={URLS.nflverse}>nflverse</SourceLink>
+        </p>
+      )}
+      {uses('ftn') && (
+        <p>
+          Charting: <SourceLink href={URLS.ftn}>FTN Data</SourceLink> via <SourceLink href={URLS.nflverse}>nflverse</SourceLink> (CC BY-SA 4.0)
+          · {coverage(stats.ftnGames, stats.games)}
+        </p>
+      )}
+      {ftnPending && groups.includes('tendency') && !sourceUsed(stats, 'ftn') && (
+        <p>Play Action, Motion, Blitz &amp; Co. folgen, sobald das FTN-Charting für diese Saison vorliegt.</p>
+      )}
+    </div>
   )
 }
 
@@ -48,7 +90,7 @@ const GROUPS: Record<AdvancedGroup, { title: string; note: string }> = {
     title: 'Effizienz',
     note:
       'Gezählt werden Dropbacks (Pässe, Sacks, Scrambles) und Läufe – ohne Kneels, Spikes und Two-Point-Versuche. Bei der Defense ' +
-      'stehen die Werte der Gegner: Dort sind niedrige Werte gut, nur die Sack-Quote soll hoch sein.',
+      'stehen die Werte der Gegner: Dort sind niedrige Werte gut, nur Sack-Quote, Pressure-Quote und Sacks pro Pressure sollen hoch sein.',
   },
   tendency: {
     title: 'Tendenzen',
@@ -65,8 +107,8 @@ const SUMMARY: Record<string, string> = {
   'efficiency,tendency': 'Was bedeuten EPA, Play Action & Co.?',
 }
 
-/** Aufklappbare Erklärung der Kennzahlen – die aus dem FTN-Charting nur mit `ftn` */
-export function AdvancedGlossary({ groups, ftn = false, className }: { groups: AdvancedGroup[]; ftn?: boolean; className?: string }) {
+/** Aufklappbare Erklärung der Kennzahlen – mit `stats` nur die, zu denen es Werte gibt */
+export function AdvancedGlossary({ groups, stats, className }: { groups: AdvancedGroup[]; stats?: AdvancedSeasonStats; className?: string }) {
   return (
     <details className={clsx('group card text-sm', className)}>
       <summary className="tap-dim flex cursor-pointer list-none items-center gap-2 rounded-2xl px-4 py-3 font-medium [&::-webkit-details-marker]:hidden">
@@ -79,7 +121,7 @@ export function AdvancedGlossary({ groups, ftn = false, className }: { groups: A
           <section key={group} aria-label={groups.length > 1 ? GROUPS[group].title : undefined}>
             {groups.length > 1 && <h4 className="mb-2 text-xs font-semibold tracking-wide text-ink-3 uppercase">{GROUPS[group].title}</h4>}
             <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
-              {ADVANCED_METRICS.filter((m) => m.group === group && (ftn || !m.ftn)).map((m) => (
+              {ADVANCED_METRICS.filter((m) => m.group === group && (!m.source || !stats || hasValues(stats, m))).map((m) => (
                 <div key={m.key}>
                   <dt className="font-medium">
                     {m.label}

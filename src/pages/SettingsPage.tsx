@@ -149,11 +149,12 @@ export default function SettingsPage() {
             Daten von den öffentlichen (inoffiziellen) Schnittstellen von <b>ESPN</b> (Spiele, Tabellen, Statistiken, Kader, News)
             und <b>Sleeper</b> (Fantasy-Punkte, Rankings, Trends). EPA, Success Rate &amp; Co. entstehen täglich aus den Play-by-Play-Daten
             von <b>nflverse</b> (CC BY 4.0), Tendenzen wie Play Action und Blitz aus dem Charting von <b>FTN Data via nflverse</b> (CC BY-SA
-            4.0). Alle Zeiten in deiner lokalen Zeitzone.
+            4.0), Pressures von <b>Pro Football Reference</b> und Time to Throw aus den <b>NFL Next Gen Stats</b>, beides via nflverse. Alle
+            Zeiten in deiner lokalen Zeitzone.
           </p>
           <p className="text-xs text-ink-3">
-            Kein offizielles Angebot der NFL, von ESPN, Sleeper, nflverse oder FTN. Team-Namen und Logos sind Marken ihrer jeweiligen
-            Inhaber.
+            Kein offizielles Angebot der NFL, von ESPN, Sleeper, nflverse, FTN oder Pro Football Reference. Team-Namen und Logos sind
+            Marken ihrer jeweiligen Inhaber.
           </p>
         </Card>
       </section>
