@@ -291,6 +291,91 @@ export interface AdvancedStats {
   seasonTypes: AdvancedSeasonStats[]
 }
 
+/** Advanced Stats eines Teams in einem Spiel: die Offense, von der Defense nur die Blitz-Quote */
+export interface GameAdvancedTeam {
+  teamId: string
+  off: AdvancedSideStats
+  /** Alles andere zur Defense steht bei der Offense des Gegners */
+  def: Pick<AdvancedSideStats, 'blitzRate'>
+}
+
+export interface GameAdvancedStats {
+  /** nflverse-Spiel-ID, z. B. "2026_13_DAL_SEA" */
+  id: string
+  away: GameAdvancedTeam
+  home: GameAdvancedTeam
+}
+
+/** Advanced Stats pro Spiel einer Saison (data/game-stats.json) */
+export interface AdvancedGameStats {
+  season: number
+  generatedAt?: string
+  sourceUpdatedAt?: string
+  /** Schlüssel: Saisonteil, Gast- und Heimteam (ESPN-IDs), z. B. "2-6-26" */
+  games: Record<string, GameAdvancedStats>
+}
+
+/** Spieler in den Spielerwerten eines Spiels – `id` ist die ESPN-ID (Link zur Spielerseite) */
+export interface GamePlayerBase {
+  id?: string
+  name: string
+}
+
+/** Passing: Dropbacks (Pässe, Sacks, Scrambles) mit QB-EPA */
+export interface GamePasser extends GamePlayerBase {
+  dropbacks: number
+  epa?: number
+  epaTotal?: number
+  sr?: number
+  cpoe?: number
+  pressureRate?: number
+  timeToThrow?: number
+}
+
+/** Laufspiel: Läufe ohne Scrambles und Kneels; `long` = Läufe ab 10 Yards */
+export interface GameRusher extends GamePlayerBase {
+  rushes: number
+  epa?: number
+  epaTotal?: number
+  sr?: number
+  long: number
+}
+
+/** Passempfang: Targets mit EPA, Anteil an den Targets des Teams, aDOT und Yards nach dem Catch */
+export interface GameReceiver extends GamePlayerBase {
+  targets: number
+  share?: number
+  adot?: number
+  yac: number
+  epa?: number
+  epaTotal?: number
+  sr?: number
+}
+
+/** Pass Rush laut Pro Football Reference (Sacks auch halb) */
+export interface GamePassRusher extends GamePlayerBase {
+  pressures: number
+  sacks: number
+  hurries: number
+  hits: number
+}
+
+export interface GamePlayerTeam {
+  teamId: string
+  passing: GamePasser[]
+  rushing: GameRusher[]
+  receiving: GameReceiver[]
+  passRush: GamePassRusher[]
+}
+
+/** Spielerwerte eines Spiels (eine Datei pro Spiel) */
+export interface GamePlayerStats {
+  season: number
+  id: string
+  away: GamePlayerTeam
+  home: GamePlayerTeam
+}
+
 /* ------------------------------------------------------------------ */
 /* Spieldetails                                                         */
 /* ------------------------------------------------------------------ */
